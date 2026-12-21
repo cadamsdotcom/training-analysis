@@ -4,7 +4,14 @@
   python3 -I weekly.py --weekly [--dry-run] refresh, then refill the plan from next Monday, update zones,
                                             propose judgement calls, push 7 days, write the summary,
                                             notify                                                  (weekly)
+  python3 -I weekly.py --replan [--days N] [--fresh] [--dry-run]
+                                            redo the plan from tomorrow and push N (1-7) days; --fresh also
+                                            unlocks weeks and clears workout swaps from tomorrow
+  python3 -I weekly.py --replan-request     handle a replan requested on the site (once per request)
   python3 -I weekly.py --apply-approvals    apply proposals approved on the site / in the notification
+
+--refresh also replans from tomorrow when the race calendar changed in intervals.icu (added, removed, moved,
+or priority/distance changed; renames don't count). Locked weeks whose role changed are unlocked.
 
 Exit codes: 0 ok · 2 race calendar problem (nothing changed or pushed; alert sent) · 1 other failure.
 A file named PAUSE in TRI_STATE stops all pushing (the plan and report still update).
@@ -72,9 +79,9 @@ def paused():
 def refresh():
     config.ensure_dirs()
     sync.main([config.DATA])
-    cache, problems = races.fetch()
+    cache, problems, changes = races.fetch()
     data = rebuild.main([])
-    return data, cache, problems
+    return data, cache, problems, changes
 
 
 def race_alert(problems):
@@ -136,12 +143,14 @@ def apply_proposal(bundle, prop):
 
 
 # ---------------------------------------------------------------- planner + push
-def run_planner(start, write_plan):
+def run_planner(start, write_plan, prev_races=False, fresh_from=None):
     export = os.path.join(config.DATA, "export.json")
     summary = os.path.join(config.DATA, "summary.json")
     cmd = ["node", os.path.join(HERE, "plan_cli.mjs"), "--data", os.path.join(config.DATA, "data.json"),
            "--plan", config.PLAN_FILE, "--races", config.RACES_FILE, "--from", start.isoformat(),
-           "--export", export, "--summary", summary] + (["--write-plan"] if write_plan else [])
+           "--export", export, "--summary", summary] + (["--write-plan"] if write_plan else []) \
+        + (["--prev-races", config.RACES_FILE] if prev_races else []) \
+        + (["--fresh-from", fresh_from.isoformat()] if fresh_from else [])
     subprocess.run(cmd, check=True)
     return export, json.load(open(summary))
 
@@ -190,7 +199,7 @@ document.querySelector('[data-id="'+id+'"] b').textContent=r.ok?(a==='approve'?'
 # ---------------------------------------------------------------- modes
 def weekly(dry_run=False):
     plan_before = read_json(config.PLAN_FILE, None)
-    data, cache, problems = refresh()
+    data, cache, problems, changes = refresh()
     if problems:
         race_alert(problems)
         return 2
@@ -199,7 +208,9 @@ def weekly(dry_run=False):
     if cache.get("stale"):
         notes.append(cache.get("error") or "Race calendar could not be refreshed; using the last fetch.")
     zones_now, zchanged = zones_changed(data)
-    export, summary = run_planner(monday, write_plan=not dry_run)
+    export, summary = run_planner(monday, write_plan=not dry_run, prev_races=bool(changes))
+    if changes:
+        notes.append("Race calendar changed: " + races.diff_text(changes))
     props, flags = proposals_for(data, plan_before, monday)
     existing = {p["id"]: p for p in read_json(config.PROPOSALS_FILE, [])}
     for p in props:
@@ -211,7 +222,7 @@ def weekly(dry_run=False):
     elif paused():
         pushed = "PAUSED: nothing pushed"
     else:
-        push.push_plan(export, send=True, test=False, start=monday.isoformat(), overwrite_edits=False)
+        push.push_plan(export, send=True, test=False, start=monday.isoformat())
         if zchanged:
             push.sync_zones(os.path.join(config.DATA, "data.json"), send=True)
             write_json(ZONES_PUSHED, zones_now)
@@ -234,6 +245,54 @@ def weekly(dry_run=False):
                         f"http, Dismiss, {PUBLIC}/api/proposals/{pid}/dismiss, method=POST, clear=true"]
     notify(f"Week of {monday:%-d %b}", "\n".join(msg), priority="high" if pending else "default", actions=actions)
     return 0
+
+
+def replan(start=None, days=7, fresh=False, reason="", prev_races=False, dry_run=False):
+    """Redo the plan from `start` (default tomorrow) and push `days` (1-7) days from there."""
+    start = start or dt.date.today() + dt.timedelta(days=1)
+    days = max(1, min(7, int(days)))
+    export, summary = run_planner(start, write_plan=not dry_run, prev_races=prev_races, fresh_from=start if fresh else None)
+    if dry_run:
+        pushed = "dry run: nothing pushed"
+    elif paused():
+        pushed = "PAUSED: nothing pushed"
+    else:
+        push.push_plan(export, send=True, test=False, start=start.isoformat(), days=days)
+        pushed = f"pushed {start} to {start + dt.timedelta(days=days - 1)}"
+    notes = [reason] if reason else []
+    if summary.get("unlocked"):
+        notes.append("Unlocked: " + ", ".join(f"week of {u['week']} (now {u['now']})" for u in summary["unlocked"]))
+    if summary.get("fresh"):
+        f = summary["fresh"]
+        notes.append(f"Started fresh: {f['unlocked']} week(s) unlocked, {f['swaps_cleared']} workout swap(s) cleared.")
+    page = write_summary(dt.date.today().isoformat(), summary, [], [], pushed, notes)
+    in_window = [x for x in summary["next_week"] if x["date"] < (start + dt.timedelta(days=days)).isoformat()]
+    hours = sum(x["minutes"] for x in in_window) / 60
+    msg = notes + [f"{len(in_window)} sessions, {hours:.1f} h ({pushed})."]
+    a_race = next((r for r in summary["races"] if r["priority"] == "A" and r.get("morning")), None)
+    if a_race:
+        msg.append(f"{a_race['name']}: TSB {a_race['morning']['tsb']:+.0f} projected.")
+    notify(f"Plan redone from {start:%-d %b}", "\n".join(msg),
+           actions=[f"view, Open, {PUBLIC}/{page}"] if PUBLIC else None)
+    return 0
+
+
+def replan_request():
+    """Handle a replan requested on the site (state/replan-request.json), once per request id."""
+    req = read_json(config.REPLAN_REQUEST_FILE, None)
+    if not req or not req.get("id"):
+        return 0
+    done = read_json(config.REPLAN_DONE_FILE, {})
+    if done.get("id") == req["id"]:
+        return 0
+    _, _, problems, changes = refresh()
+    if problems:
+        race_alert(problems)
+        return 2
+    rc = replan(days=req.get("days", 7), fresh=bool(req.get("fresh")), prev_races=bool(changes),
+                reason="Start fresh requested on the site." if req.get("fresh") else "Replan requested on the site.")
+    write_json(config.REPLAN_DONE_FILE, {"id": req["id"], "at": dt.datetime.now().isoformat(timespec="seconds")})
+    return rc
 
 
 def apply_approvals():
@@ -262,20 +321,33 @@ def apply_approvals():
     if paused():
         notify("Suggestion applied", "Plan updated; PAUSED, so nothing was pushed.")
         return 0
-    push.push_plan(export, send=True, test=False, start=start.isoformat(), overwrite_edits=False)
+    push.push_plan(export, send=True, test=False, start=start.isoformat())
     notify("Suggestion applied", "; ".join(p["kind"] for p in applied) + f": plan updated and pushed from {start}.")
     return 0
 
 
 def main(argv):
+    dry = "--dry-run" in argv
     if "--refresh" in argv:
-        _, _, problems = refresh()
+        _, _, problems, changes = refresh()
         if problems:
             race_alert(problems)
             return 2
+        if changes:   # you changed the race calendar: redo the plan from tomorrow
+            return replan(reason="Race calendar changed: " + races.diff_text(changes), prev_races=True, dry_run=dry)
         return 0
     if "--weekly" in argv:
-        return weekly(dry_run="--dry-run" in argv)
+        return weekly(dry_run=dry)
+    if "--replan" in argv:
+        days = int(argv[argv.index("--days") + 1]) if "--days" in argv else 7
+        _, _, problems, changes = refresh()
+        if problems:
+            race_alert(problems)
+            return 2
+        return replan(days=days, fresh="--fresh" in argv, prev_races=bool(changes), dry_run=dry,
+                      reason="Start fresh." if "--fresh" in argv else "Replan requested.")
+    if "--replan-request" in argv:
+        return replan_request()
     if "--apply-approvals" in argv:
         return apply_approvals()
     print(__doc__)

@@ -164,6 +164,35 @@ function createPlanner(D) {
   }
   const phaseOf = (S, i) => phaseInfo(S, i).label;
 
+  // ---------------------------------------------------------------- replanning helpers
+  const RACE_ROLES = new Set(["arace", "taper", "brace", "bpre", "brec", "brebuild", "arec", "arebuild", "crace"]);
+  // After a race-calendar change: unlock locked weeks whose role changed to or from a race-related one
+  // (e.g. a locked 12 h week that's now a B race week), so the refill can shape them. Ordinary locks stay.
+  function unlockRoleChanged(S, prevRaces) {
+    const S0 = { ...S, races: (prevRaces || []).map(r => ({ ...r })) };
+    const out = [];
+    S.plan.weeks.forEach((w, i) => {
+      if (!w.locked) return;
+      let before = null;
+      try { before = phaseInfo(S0, i).key; } catch (e) { before = null; }
+      const after = phaseInfo(S, i);
+      if (before !== after.key && (RACE_ROLES.has(before) || RACE_ROLES.has(after.key))) {
+        w.locked = false;
+        out.push({ week: w.week, now: after.label });
+      }
+    });
+    return out;
+  }
+  // "Start fresh" from a date: unlock weeks from the one containing `date`, clear workout swaps on/after it.
+  function resetFrom(S, date) {
+    const m = mondayOf(date);
+    let unlocked = 0, swaps = 0;
+    for (const w of S.plan.weeks) if (w.week >= m && w.locked) { w.locked = false; unlocked++; }
+    const ov = S.sessions.overrides || {};
+    for (const key of Object.keys(ov)) if (key.slice(0, 10) >= date) { delete ov[key]; swaps++; }
+    return { unlocked, swaps_cleared: swaps };
+  }
+
   // ---------------------------------------------------------------- filling the weeks
   const weekHours = (w) => +w.swim + +w.bike + +w.run + +w.strength * STRENGTH_H;
   const weekLoad = (w) => w.swim * lph("swim", w.hard) + w.bike * lph("bike", w.hard) + w.run * lph("run", w.hard) + w.strength * STRENGTH_H * lph("strength", w.hard);
@@ -447,7 +476,7 @@ function createPlanner(D) {
   }
 
   return { createState: newState, newState, bundle, allRaces, aRaces, horizon, weekDates, syncWeeks, kindForWeek, phaseInfo, phaseOf,
-           fillPlan, fillCore, project, weekHours, weekLoad, generateSessions, buildExport, icuText, humanText, hardSecs, flatSteps,
+           fillPlan, fillCore, project, unlockRoleChanged, resetFrom, weekHours, weekLoad, generateSessions, buildExport, icuText, humanText, hardSecs, flatSteps,
            taperOf, recentAvg, fmtDur, lph,
            constants: { BASE_HARD, TSB_BAND, TAPERS, TS, best, LIB, DT, DEFAULT_TEMPLATE, QCAP_MIN, DAYS, SPORT_LABEL, KINDS, STRENGTH_H, M } };
 }

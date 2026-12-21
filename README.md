@@ -25,6 +25,7 @@ to Garmin Connect and Wahoo.
     python3 -I weekly.py --refresh            # sync new Garmin data, fetch races, rebuild out/report.html
     python3 -I weekly.py --weekly --dry-run   # reassess and show what next week would be; nothing pushed
     python3 -I weekly.py --weekly             # ... and push next week's workouts
+    python3 -I weekly.py --replan             # redo the plan from tomorrow and push the next 7 days
 
 Open `out/report.html` (or serve it with `server.py`, which lets the page save your plan).
 
@@ -35,9 +36,28 @@ the weekly run stops before changing anything and tells you which race to rename
 each A race in turn (recovery and rebuild after each), with mini-tapers for B races and a lighter week for
 C races. In the report you can add "what-if" races to experiment; they're never saved.
 
+**Where things are edited** (one place each):
+
+| Information | Source of truth | Edit it in |
+|---|---|---|
+| Races (date, A/B/C, distance) | intervals.icu calendar | intervals.icu |
+| Your intent: weekly hours, locked weeks, taper style, weekly template, workout swaps | `training-plan.json` (state folder) | the report's planner |
+| What you did, recovery | Garmin | your watch |
+| Sessions (the workouts) | generated from the above | nowhere: intervals.icu, Garmin and Wahoo hold copies |
+
+Workouts in intervals.icu are **output only**: inside a push window, a session changed or deleted there is
+replaced. To change a session, swap it in the planner, or edit the week (which locks it). Today's sessions
+are never touched, so changing or skipping today's workout in intervals.icu is always safe.
+
 **Pushing** never programs more than 7 days at once, never touches today or the past, and is idempotent:
-unchanged sessions aren't re-sent. Sessions you edit or delete in intervals.icu are detected and left alone
-(`push.py --overwrite-edits` to override). A file named `PAUSE` in the state folder stops all pushing.
+unchanged sessions aren't re-sent. A file named `PAUSE` in the state folder stops all pushing.
+
+**Replanning** from tomorrow: `weekly.py --replan [--days N] [--fresh]`, or the Replan / Start fresh buttons in
+the report when it's served by `server.py`. It refills the plan and pushes the next N (1-7) days. **Start
+fresh** also unlocks every week and clears workout swaps from tomorrow. The daily `--refresh` replans
+automatically when the race calendar changed (a race added, removed, moved, or its priority or distance
+changed; renames don't count), unlocking locked weeks whose role changed (e.g. a locked week that's now a
+race week). Locks are the only way to tell any refill to leave a week alone.
 
 **Weekly reassessment** (automatic): refills unlocked weeks from your actual fitness, keeps each A-race
 taper aimed at your race-morning form target, and updates zones in intervals.icu when your data moves them.
@@ -56,7 +76,7 @@ backing up), `NTFY_URL` (notifications), `TRI_PUBLIC_URL` (links in notification
 
 | File | What it does |
 |---|---|
-| `weekly.py` | Orchestrator: `--refresh`, `--weekly [--dry-run]`, `--apply-approvals` |
+| `weekly.py` | Orchestrator: `--refresh`, `--weekly`, `--replan`, `--replan-request`, `--apply-approvals` |
 | `sync.py` | Pulls new Garmin activities, FIT files and daily metrics (Garmin Personal API, read-only) |
 | `races.py` | Fetches A/B/C races from intervals.icu; reads the distance from the name |
 | `main.py` | Rebuilds `data.json` and `report.html` from the exports plus synced data |
@@ -65,7 +85,7 @@ backing up), `NTFY_URL` (notifications), `TRI_PUBLIC_URL` (links in notification
 | `plan_cli.mjs` | Runs the planner headless for the weekly job |
 | `report.py`, `template.html` | The interactive report |
 | `push.py` | Pushes a 7-day window of workouts to intervals.icu; syncs thresholds (`--zones`) |
-| `server.py` | Tiny web server: serves the report, saves the plan, records approvals (no secrets) |
+| `server.py` | Tiny web server: serves the report, saves the plan, records approvals and replan requests (no secrets) |
 | `garmin_api.py`, `fitfile.py` | Garmin Personal API client; stdlib FIT decoder (session totals incl. Garmin load, per-second records) |
 | `config.py`, `envfile.py` | Paths and `.env` loading |
 | `tests/`, `run_tests.sh` | Python and Node tests, plus a headless-Chrome check of the report |

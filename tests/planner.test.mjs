@@ -118,3 +118,30 @@ test("no races: a 12-week plan without a taper", () => {
   assert.equal(S.plan.weeks.length, 12);
   assert.ok(S.plan.weeks.every((_, i) => !/Taper|A race/.test(P.phaseOf(S, i))));
 });
+
+test("race change unlocks only weeks whose role changed", () => {
+  const before = [season[1], season[3]];                  // A races only
+  const S = P.newState(null, before, []);
+  P.fillPlan(S);
+  const bWeek = mondayOf("2027-03-07"), ordinary = "2027-01-18";
+  for (const w of S.plan.weeks) if (w.week === bWeek || w.week === ordinary) w.locked = true;
+  S.races = season.map(r => ({ ...r }));                  // a B race appears on 7 Mar
+  P.syncWeeks(S);
+  const unlocked = P.unlockRoleChanged(S, before);
+  assert.deepEqual(unlocked.map(u => u.week), [bWeek]);
+  assert.match(unlocked[0].now, /^B race/);
+  assert.equal(S.plan.weeks.find(w => w.week === ordinary).locked, true, "ordinary locks stay");
+});
+
+test("start fresh resets locks and swaps only from the date", () => {
+  const S = P.newState(null, season, []);
+  P.fillPlan(S);
+  S.plan.weeks[0].locked = true; S.plan.weeks[5].locked = true;
+  S.sessions.overrides = { [`${S.plan.weeks[0].week}|run|quality`]: "x", [`${S.plan.weeks[5].week}|bike|quality`]: "y" };
+  const from = S.plan.weeks[3].week;
+  const r = P.resetFrom(S, from);
+  assert.deepEqual(r, { unlocked: 1, swaps_cleared: 1 });
+  assert.equal(S.plan.weeks[0].locked, true);
+  assert.equal(S.plan.weeks[5].locked, false);
+  assert.deepEqual(Object.keys(S.sessions.overrides), [`${S.plan.weeks[0].week}|run|quality`]);
+});

@@ -6,6 +6,7 @@ Serves TRI_SITE (report.html, weekly/) and a small API:
   PUT  /api/plan  (If-Match: <plan.modified> | *)  → saves it atomically; 409 if it changed since you loaded it
   GET  /api/proposals                              → TRI_STATE/proposals.json
   POST /api/proposals/<id>/approve | dismiss       → appends to TRI_STATE/approvals.json (applied by the job)
+  POST /api/replan  {"days": 1-7, "fresh": bool}   → writes TRI_STATE/replan-request.json (handled by the job)
 No secrets, no outbound calls. Put it behind a reverse proxy that limits who can reach it.
 
   python3 -I server.py [--port 8790] [--bind 0.0.0.0]
@@ -17,6 +18,7 @@ import os
 import re
 import sys
 import threading
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SITE = os.path.abspath(os.environ.get("TRI_SITE", "site"))
@@ -24,6 +26,7 @@ STATE = os.path.abspath(os.environ.get("TRI_STATE", "state"))
 PLAN = os.path.join(STATE, "training-plan.json")
 PROPOSALS = os.path.join(STATE, "proposals.json")
 APPROVALS = os.path.join(STATE, "approvals.json")
+REPLAN = os.path.join(STATE, "replan-request.json")
 MAX_BODY = 4 * 1024 * 1024
 LOCK = threading.Lock()
 
@@ -120,8 +123,26 @@ class Handler(BaseHTTPRequestHandler):
             write_json(PLAN, b)
         return self.send_json(200, {"ok": True, "modified": b["plan"]["modified"]})
 
+    # ---- POST /api/replan  {days: 1-7, fresh: bool}
+    def replan(self):
+        try:
+            body = json.loads(self.read_body() or b"{}")
+            days = int(body.get("days", 7))
+            fresh = body.get("fresh", False)
+        except (ValueError, TypeError, AttributeError) as e:
+            return self.send_json(400, {"error": f"bad body: {e}"})
+        if not 1 <= days <= 7 or not isinstance(fresh, bool):
+            return self.send_json(400, {"error": "days must be 1-7 and fresh true/false"})
+        req = {"id": uuid.uuid4().hex[:12], "days": days, "fresh": fresh, "at": dt.datetime.now(dt.timezone.utc).isoformat()}
+        with LOCK:
+            os.makedirs(STATE, exist_ok=True)
+            write_json(REPLAN, req)
+        return self.send_json(202, {"ok": True, **req})
+
     # ---- POST /api/proposals/<id>/<action>
     def do_POST(self):
+        if self.path.split("?", 1)[0] == "/api/replan":
+            return self.replan()
         m = re.fullmatch(r"/api/proposals/([A-Za-z0-9._-]{1,80})/(approve|dismiss)", self.path.split("?", 1)[0])
         if not m:
             return self.send_json(404, {"error": "not found"})

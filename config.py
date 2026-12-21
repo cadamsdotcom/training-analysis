@@ -34,6 +34,8 @@ RACES_FILE = os.path.join(STATE, "races.json")
 PROPOSALS_FILE = os.path.join(STATE, "proposals.json")
 APPROVALS_FILE = os.path.join(STATE, "approvals.json")
 PAUSE_FILE = os.path.join(STATE, "PAUSE")
+REPLAN_REQUEST_FILE = os.path.join(STATE, "replan-request.json")
+REPLAN_DONE_FILE = os.path.join(STATE, "replan-done.json")
 
 
 def ensure_dirs():

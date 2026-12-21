@@ -5,18 +5,18 @@ Usage
   python3 -I push.py PLAN.json --test --send   push only the next quality session, to check device sync
   python3 -I push.py PLAN.json --send          push the whole plan (re-running updates, never duplicates)
   python3 -I push.py PLAN.json --from 2027-01-04 --send   push the 7 days starting that date
+  python3 -I push.py PLAN.json --days 3 --send             push only the next 3 days
   Every push touches at most 7 days, starting no earlier than tomorrow (default start), so it never
   programs far ahead and never changes today's or past sessions. Re-running is a no-op if nothing changed.
-      Sessions you edited or deleted in intervals.icu since the last push are left alone; add
-      --overwrite-edits to replace them with the plan.
+  Workouts in intervals.icu are output only: inside the window, hand edits are replaced and hand deletions
+  recreated. To change a session, change the plan (swap it, or edit and lock the week).
   python3 -I push.py --zones out/data.json     compare intervals.icu thresholds with the data-derived ones
   python3 -I push.py --zones out/data.json --send   update them (Run: LTHR, max HR, threshold pace; Ride: LTHR, max HR, FTP)
 
 Auth: set INTERVALS_API_KEY (intervals.icu → Settings → Developer Settings). The key is read from the
 environment only; it is never printed or written to disk.
-State: TRI_STATE/pushed.json records a fingerprint of each pushed session as intervals.icu
-stored it. Sessions dropped from a re-generated plan are deleted (inside the 7-day window only);
-sessions whose content changed on intervals.icu are treated as your manual edits and skipped.
+State: TRI_STATE/pushed.json records what was sent and how intervals.icu stored it, so unchanged sessions
+are skipped. Sessions dropped from a re-generated plan are deleted (inside the window only).
 """
 import base64
 import hashlib
@@ -87,12 +87,12 @@ def fingerprint(e):
 
 
 def load_state(path):
-    """uid -> {"sent": fp of what we sent, "stored": fp of what intervals.icu stored} or "deleted"."""
+    """uid -> {"sent": fp of what we sent, "stored": fp of what intervals.icu stored}. Older formats are read too."""
     if not os.path.exists(path):
         return {}
     st = json.load(open(path))
     if "events" in st:
-        return {u: (v if isinstance(v, dict) or v == "deleted" else {"sent": None, "stored": v}) for u, v in st["events"].items()}
+        return {u: (v if isinstance(v, dict) else {"sent": None, "stored": None}) for u, v in st["events"].items()}
     return {u: {"sent": None, "stored": None} for u in st.get("uids", [])}  # oldest format: uids only
 
 
@@ -105,82 +105,56 @@ def remote_events(start, end):
 WINDOW_DAYS = 7  # never program more than a week at once
 
 
-def window(start):
-    """[first, last] dates a push may touch: from max(start, tomorrow) for WINDOW_DAYS days. Future only."""
+def window(start, days=WINDOW_DAYS):
+    """[first, last] dates a push may touch: from max(start, tomorrow) for 1..7 days. Future only."""
+    days = max(1, min(WINDOW_DAYS, int(days)))
     tomorrow = (dt.date.today() + dt.timedelta(days=1)).isoformat()
     first = max(start, tomorrow)
-    last = (dt.date.fromisoformat(first) + dt.timedelta(days=WINDOW_DAYS - 1)).isoformat()
+    last = (dt.date.fromisoformat(first) + dt.timedelta(days=days - 1)).isoformat()
     return first, last
 
 
-def push_plan(path, send, test, start, overwrite_edits):
+def push_plan(path, send, test, start, days=WINDOW_DAYS):
+    """Make intervals.icu's planned workouts in the window match the plan. Workouts there are output only:
+    a session changed or deleted by hand is replaced or recreated; unchanged sessions are not re-sent;
+    sessions no longer planned are deleted. Nothing outside the window (or today/past) is touched."""
     plan, events = load_plan(path)
-    start, last = window(start)
-    in_window = lambda day: start <= day <= last  # noqa: E731
+    first, last = window(start, days)
+    in_window = lambda day: first <= day <= last  # noqa: E731
     events = [e for e in events if in_window(e["start_date_local"][:10])]
     state_path = config.PUSHED_FILE
     legacy = os.path.join(os.path.dirname(os.path.abspath(path)), "pushed.json")
     if not os.path.exists(state_path) and os.path.exists(legacy):
-        state_path = legacy   # older layout: pushed.json next to the plan export; moved on the next save
+        state_path = legacy   # older layout: pushed.json next to the plan export
     state = load_state(state_path)
     if test:
         events = [next(e for e in events if e["category"] == "WORKOUT" and "-quality" in e["uid"])]
     uids = {e["uid"] for e in events}
-    # only sessions on/after --from are candidates for deletion; earlier ones are left alone
     doomed = sorted(u for u in set(state) - uids if in_window(u.split("-", 1)[1][:10])) if not test else []
 
-    print(f"Pushing {start} to {last} (max {WINDOW_DAYS} days, future only): {len(events)} sessions "
+    print(f"Pushing {first} to {last} ({days} day max, future only): {len(events)} sessions "
           f"({plan['plan'].get('style', '?')} taper)")
     summary(events)
     for e in [e for e in events if e["category"] == "WORKOUT"][:2]:
         print(f"\n--- {e['start_date_local'][:10]} {e['type']}: {e['name']}\n{e['description']}")
 
-    # manual-edit protection: compare what's on intervals.icu now with what we pushed last time
-    edited, removed, still_deleted, unchanged = [], [], [], set()
-    have_key = bool(os.environ.get("INTERVALS_API_KEY"))
-    if have_key and state:
-        last = max([e["start_date_local"][:10] for e in events] + [u.split("-", 1)[1][:10] for u in state])
-        remote = remote_events(start, last)
-        for uid, rec in state.items():
-            if not in_window(uid.split("-", 1)[1][:10]) or (test and uid not in uids):
-                continue
-            if rec == "deleted":
-                if uid not in remote:
-                    still_deleted.append(uid)
-                continue
-            if rec["stored"] is None:
-                continue
-            if uid not in remote:
-                removed.append(uid)
-            elif fingerprint(remote[uid]) != rec["stored"]:
-                edited.append(uid)
+    # skip a session only if intervals.icu still holds exactly what we last sent
+    unchanged = set()
+    if os.environ.get("INTERVALS_API_KEY") and state:
+        remote = remote_events(first, last)
         sent_fp = {e["uid"]: fingerprint(e) for e in events}
-        unchanged = {u for u in uids if isinstance(state.get(u), dict) and state[u]["sent"] == sent_fp[u]
-                     and u in remote and fingerprint(remote[u]) == state[u]["stored"]}
-    elif state and not have_key:
-        print("\n(Set INTERVALS_API_KEY to check for sessions you've edited in intervals.icu.)")
-    protected = set() if overwrite_edits else set(edited) | set(removed) | set(still_deleted)
-    for title, lst in (("Edited in intervals.icu since the last push", edited),
-                       ("Deleted in intervals.icu since the last push", removed)):
-        if lst:
-            print(f"\n{title} ({len(lst)}):")
-            for u in lst:
-                print("  " + u.removeprefix("triplan-"))
-    if still_deleted and not overwrite_edits:
-        print(f"\n{len(still_deleted)} session(s) you deleted earlier stay deleted.")
-    if protected:
-        print("Your changes are kept. Use --overwrite-edits to replace them with the plan.")
-    events = [e for e in events if e["uid"] not in protected and e["uid"] not in unchanged]
-    doomed = [u for u in doomed if u not in protected]
+        unchanged = {u for u in uids if state.get(u, {}).get("sent") == sent_fp[u]
+                     and u in remote and fingerprint(remote[u]) == state[u].get("stored")}
+    events = [e for e in events if e["uid"] not in unchanged]
     if unchanged:
-        print(f"\n{len(unchanged)} session(s) unchanged since the last push: not re-sent.")
+        print(f"\n{len(unchanged)} session(s) unchanged: not re-sent.")
     if doomed:
-        print(f"\nWill delete {len(doomed)} sessions from the previous push that are no longer in the plan.")
+        print(f"\nWill delete {len(doomed)} session(s) no longer in the plan.")
     if not send:
         print(f"\nDry run: nothing sent. Add --send to push {len(events)} events.")
         return
 
-    created = api("POST", "/events/bulk", events, "upsertOnUid=true") or [] if events else []
+    created = (api("POST", "/events/bulk", events, "upsertOnUid=true") or []) if events else []
     unparsed = [c["name"] for c in created if c.get("category") == "WORKOUT"
                 and not ((c.get("workout_doc") or {}).get("steps"))]
     print(f"\nPushed {len(created)} events.")
@@ -195,9 +169,6 @@ def push_plan(path, send, test, start, overwrite_edits):
     for c in created:
         if c.get("uid"):
             state[c["uid"]] = {"sent": sent.get(c["uid"]), "stored": fingerprint(c)}
-    if not overwrite_edits:
-        for u in removed:
-            state[u] = "deleted"  # you deleted it on purpose: don't recreate it on later pushes
     os.makedirs(config.STATE, exist_ok=True)
     tmp = config.PUSHED_FILE + ".tmp"
     with open(tmp, "w") as f:
@@ -255,11 +226,12 @@ if __name__ == "__main__":
         dt.date.fromisoformat(start)
     except ValueError:
         sys.exit("--from must be YYYY-MM-DD")
-    send, test, overwrite = "--send" in args, "--test" in args, "--overwrite-edits" in args
+    days = int(take(args, "--days") or WINDOW_DAYS)
+    send, test = "--send" in args, "--test" in args
     args = [a for a in args if not a.startswith("--") or a == "--zones"]
     if args[:1] == ["--zones"] and len(args) == 2:
         sync_zones(args[1], send)
     elif len(args) == 1:
-        push_plan(args[0], send, test, start, overwrite)
+        push_plan(args[0], send, test, start, days)
     else:
         sys.exit(__doc__)

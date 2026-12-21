@@ -211,6 +211,12 @@ details summary { cursor: pointer; color: var(--text-secondary); }
       <input type="file" id="p-load-file" accept=".json,application/json" hidden>
       <span class="muted" id="p-file-status"></span>
     </div>
+    <div class="row-flex" id="p-replan" hidden>
+      <label>Replan the next <select id="p-replan-days" aria-label="Days to reprogram"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option selected>7</option></select> days</label>
+      <button id="p-replan-btn">Replan from tomorrow</button>
+      <button id="p-fresh-btn">Start fresh…</button>
+      <span class="muted">Redoes the plan from tomorrow and pushes those days to intervals.icu. Workouts there are output only: change sessions here (swap them, or edit and lock the week).</span>
+    </div>
     <div class="tiles" id="p-tiles"></div>
     <h2 style="margin-top:16px">Projected CTL and ATL</h2>
     <div class="chart" id="c-plan"></div>
@@ -973,6 +979,7 @@ async function detectServer() {
     if (!r.ok) return;
     serverMode = true;
     $("#p-save").textContent = "Save plan to the Pi";
+    $("#p-replan").hidden = false;
     const pr = await fetch("api/plan", { cache: "no-store" });
     if (pr.ok) {
       const b = await pr.json();
@@ -981,6 +988,18 @@ async function detectServer() {
     }
   } catch { /* opened as a file: downloads instead */ }
 }
+async function requestReplan(fresh) {
+  if (dirty) { setStatus("Save your plan first, then replan."); return; }
+  if (fresh && !confirm("Start fresh from tomorrow?\n\nUnlocks every week from tomorrow and clears workout swaps, then refills the plan and pushes the next days to intervals.icu.")) return;
+  try {
+    const r = await fetch("api/replan", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ days: +$("#p-replan-days").value, fresh }) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    setStatus(`${fresh ? "Start fresh" : "Replan"} requested: you'll get a notification when it's pushed.`);
+  } catch (e) { setStatus(`Request failed: ${e.message}`); }
+}
+$("#p-replan-btn").onclick = () => requestReplan(false);
+$("#p-fresh-btn").onclick = () => requestReplan(true);
 addEventListener("beforeunload", (e) => { if (serverMode && dirty) { e.preventDefault(); e.returnValue = ""; } });
 
 function refreshAll() {

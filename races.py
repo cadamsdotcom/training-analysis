@@ -66,6 +66,35 @@ def alert_text(problems):
     return "\n".join(lines)
 
 
+def _key(r):
+    return r.get("icu_id") or f"{r['name']}|{r['date']}"
+
+
+def diff(old, new):
+    """Real calendar changes between two race lists: added, removed, moved (date), changed (priority or
+    distance). Name-only edits don't count."""
+    o, n = {_key(r): r for r in old or []}, {_key(r): r for r in new or []}
+    out = {"added": [n[k] for k in n if k not in o], "removed": [o[k] for k in o if k not in n], "moved": [], "changed": []}
+    for k in set(o) & set(n):
+        a, b = o[k], n[k]
+        if a["date"] != b["date"]:
+            out["moved"].append({**b, "from": a["date"]})
+        if (a["priority"], a["kind"]) != (b["priority"], b["kind"]):
+            out["changed"].append({**b, "was": f"{a['priority']} {a['kind']}"})
+    return out if any(out.values()) else {}
+
+
+def diff_text(d):
+    """One short line for a notification, e.g. 'added Bay 70.3 (B, 7 Mar); moved Harbour Olympic to 25 Apr'."""
+    def day(x):
+        return dt.date.fromisoformat(x).strftime("%-d %b")
+    parts = [f"added {r['name']} ({r['priority']}, {day(r['date'])})" for r in d.get("added", [])]
+    parts += [f"removed {r['name']}" for r in d.get("removed", [])]
+    parts += [f"moved {r['name']} to {day(r['date'])}" for r in d.get("moved", [])]
+    parts += [f"{r['name']} is now {r['priority']} {r['kind']} (was {r['was']})" for r in d.get("changed", [])]
+    return "; ".join(parts)
+
+
 def read_cache():
     return json.load(open(config.RACES_FILE)) if os.path.exists(config.RACES_FILE) else {"races": []}
 
@@ -79,7 +108,9 @@ def write_cache(obj):
 
 
 def fetch(today=None, months=18):
-    """Returns (cache_dict, problems). Never raises for network trouble: the cache is kept and marked stale."""
+    """Returns (cache_dict, problems, changes). Never raises for network trouble: the cache is kept and marked
+    stale. `changes` is diff() against the last good list (empty on the first fetch, on errors, or if unchanged);
+    the last good list before this fetch is kept in cache["previous"]."""
     today = today or dt.date.today()
     end = today + dt.timedelta(days=31 * months)
     cache = read_cache()
@@ -88,19 +119,23 @@ def fetch(today=None, months=18):
     except (SystemExit, urllib.error.URLError, OSError) as e:
         cache.update(stale=True, error=f"intervals.icu unreachable ({str(e)[:120]}); using races fetched {cache.get('fetched', 'never')}")
         write_cache(cache)
-        return cache, []
+        return cache, [], {}
     races, problems = to_races(events)
     if problems:
         cache.update(error=alert_text(problems))
         write_cache(cache)   # keep the last good list, record the problem for the report banner
-        return cache, problems
-    new = {"fetched": dt.datetime.now().isoformat(timespec="seconds"), "races": races, "stale": False, "error": None}
+        return cache, problems, {}
+    changes = diff(cache["races"], races) if cache.get("fetched") else {}
+    new = {"fetched": dt.datetime.now().isoformat(timespec="seconds"), "races": races, "stale": False, "error": None,
+           "previous": cache.get("races", [])}
     write_cache(new)
-    return new, []
+    return new, [], changes
 
 
 if __name__ == "__main__":
-    cache, problems = fetch()
+    cache, problems, changes = fetch()
+    if changes:
+        print("Changed:", diff_text(changes))
     if problems:
         print(alert_text(problems))
         sys.exit(2)

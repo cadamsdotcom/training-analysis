@@ -63,11 +63,11 @@ class PushTest(unittest.TestCase):
         return {"uid": uid, "external_id": uid, "category": "WORKOUT", "start_date_local": self.d(day) + "T00:00:00",
                 "type": "Run", "name": name, "description": "- 30m 85-89% LTHR", "moving_time": 1800}
 
-    def push(self, events, start=None, overwrite=False, send=True):
+    def push(self, events, start=None, days=7, send=True):
         json.dump({"plan": {"race": self.d(60), "kind": "Olympic", "style": "personal"}, "events": events},
                   open(self.plan_path, "w"))
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            push.push_plan(self.plan_path, send, False, start or self.today.isoformat(), overwrite)
+            push.push_plan(self.plan_path, send, False, start or self.today.isoformat(), days)
         return out.getvalue()
 
     def plan_a(self):
@@ -86,29 +86,24 @@ class PushTest(unittest.TestCase):
         self.assertIn("Dry run", out)
         self.assertEqual(self.icu.store, {})
 
-    def test_hand_edit_and_delete_are_kept_across_pushes(self):
+    def test_hand_edits_replaced_and_deletions_recreated(self):
         a = self.plan_a()
         self.push(a)
         self.icu.store[a[1]["uid"]]["description"] = "- 20m 90% LTHR"   # edited in intervals.icu
         del self.icu.store[a[2]["uid"]]                                   # deleted in intervals.icu
-        changed = [dict(e, name=e["name"] + " v2") for e in a]
-        out = self.push(changed)
-        self.assertIn("Edited in intervals.icu", out)
-        self.assertEqual(self.icu.store[a[1]["uid"]]["description"], "- 20m 90% LTHR")
-        self.assertNotIn(a[2]["uid"], self.icu.store)
-        self.assertEqual(self.icu.store[a[0]["uid"]]["name"], "Easy v2")
-        self.push(changed)  # a second push must still respect both
-        self.assertEqual(self.icu.store[a[1]["uid"]]["description"], "- 20m 90% LTHR")
-        self.assertNotIn(a[2]["uid"], self.icu.store)
-
-    def test_overwrite_edits_restores_plan(self):
-        a = self.plan_a()
-        self.push(a)
-        self.icu.store[a[1]["uid"]]["description"] = "edited"
-        del self.icu.store[a[2]["uid"]]
-        self.push(a, overwrite=True)
-        self.assertEqual(self.icu.store[a[1]["uid"]]["description"], "- 30m 85-89% LTHR")
+        out = self.push(a)
+        self.assertEqual(self.icu.store[a[1]["uid"]]["description"], "- 30m 85-89% LTHR", "workouts are output only")
         self.assertIn(a[2]["uid"], self.icu.store)
+        self.assertIn("2 session(s) unchanged", out)
+        self.assertIn("Pushed 2 events", out)
+
+    def test_days_limits_the_window(self):
+        evs = [self.ev(k, "easy", f"Day {k}") for k in range(1, 10)]
+        self.push(evs, days=3)
+        days = sorted(e["start_date_local"][:10] for e in self.icu.store.values())
+        self.assertEqual(days, [self.d(1), self.d(2), self.d(3)])
+        self.push(evs, days=99)
+        self.assertEqual(len(self.icu.store), 7, "never more than 7 days")
 
     def test_dropped_sessions_deleted_but_only_from_start_date(self):
         a = self.plan_a()

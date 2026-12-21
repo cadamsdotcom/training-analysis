@@ -64,9 +64,10 @@ class Races(TempState):
         orig = races.push.api
         races.push.api = lambda *a, **k: [{"category": "RACE_A", "name": "No distance", "start_date_local": "2027-05-01T00:00:00"}]
         try:
-            cache, problems = races.fetch(dt.date(2027, 1, 1))
+            cache, problems, changes = races.fetch(dt.date(2027, 1, 1))
         finally:
             races.push.api = orig
+        self.assertEqual(changes, {})
         self.assertEqual(len(problems), 1)
         self.assertEqual(cache["races"][0]["name"], "Good Olympic")
         self.assertIn("No distance", cache["error"])
@@ -79,13 +80,76 @@ class Races(TempState):
             raise urllib.error.URLError("no route")
         races.push.api = boom
         try:
-            cache, problems = races.fetch(dt.date(2027, 1, 1))
+            cache, problems, changes = races.fetch(dt.date(2027, 1, 1))
         finally:
             races.push.api = orig
-        self.assertEqual(problems, [])
+        self.assertEqual((problems, changes), ([], {}))
         self.assertTrue(cache["stale"])
         self.assertEqual(cache["races"][0]["name"], "Cached Olympic")
         self.assertIn("unreachable", cache["error"])
+
+
+class RaceChanges(TempState):
+    A = {"date": "2027-04-18", "name": "Harbour Olympic", "kind": "Olympic", "priority": "A", "icu_id": 1}
+    B = {"date": "2027-03-07", "name": "Bay 70.3", "kind": "70.3", "priority": "B", "icu_id": 2}
+
+    def test_diff_kinds(self):
+        self.assertEqual(races.diff([self.A], [self.A]), {})
+        self.assertEqual(races.diff([self.A], [{**self.A, "name": "Harbour Olympic (renamed)"}]), {}, "renames don't count")
+        d = races.diff([self.A], [self.A, self.B])
+        self.assertEqual([r["name"] for r in d["added"]], ["Bay 70.3"])
+        d = races.diff([self.A, self.B], [{**self.A, "date": "2027-04-25"}, {**self.B, "priority": "C"}])
+        self.assertEqual(d["moved"][0]["from"], "2027-04-18")
+        self.assertEqual(d["changed"][0]["was"], "B 70.3")
+        self.assertIn("moved Harbour Olympic to 25 Apr", races.diff_text(d))
+        self.assertEqual([r["name"] for r in races.diff([self.A, self.B], [self.A])["removed"]], ["Bay 70.3"])
+
+    def test_fetch_reports_changes_and_keeps_previous(self):
+        races.write_cache({"fetched": "x", "races": [self.A]})
+        orig = races.push.api
+        races.push.api = lambda *a, **k: [
+            {"category": "RACE_A", "name": "Harbour Olympic", "start_date_local": "2027-04-18T00:00:00", "id": 1},
+            {"category": "RACE_B", "name": "Bay 70.3", "start_date_local": "2027-03-07T00:00:00", "id": 2}]
+        try:
+            cache, problems, changes = races.fetch(dt.date(2027, 1, 1))
+        finally:
+            races.push.api = orig
+        self.assertEqual([r["name"] for r in changes["added"]], ["Bay 70.3"])
+        self.assertEqual([r["name"] for r in cache["previous"]], ["Harbour Olympic"])
+
+    def test_refresh_replans_only_when_the_calendar_changed(self):
+        import weekly
+        calls = []
+        orig = (weekly.refresh, weekly.replan)
+        weekly.replan = lambda **k: calls.append(k) or 0
+        try:
+            weekly.refresh = lambda: ({}, {}, [], {})
+            self.assertEqual(weekly.main(["--refresh"]), 0)
+            self.assertEqual(calls, [])
+            weekly.refresh = lambda: ({}, {}, [], {"added": [self.B], "removed": [], "moved": [], "changed": []})
+            self.assertEqual(weekly.main(["--refresh"]), 0)
+            self.assertEqual(len(calls), 1)
+            self.assertTrue(calls[0]["prev_races"])
+            self.assertIn("added Bay 70.3", calls[0]["reason"])
+        finally:
+            weekly.refresh, weekly.replan = orig
+
+    def test_replan_request_handled_once(self):
+        import weekly
+        config.REPLAN_REQUEST_FILE = os.path.join(self.tmp.name, "replan-request.json")
+        config.REPLAN_DONE_FILE = os.path.join(self.tmp.name, "replan-done.json")
+        json.dump({"id": "abc", "days": 3, "fresh": True}, open(config.REPLAN_REQUEST_FILE, "w"))
+        calls = []
+        orig = (weekly.refresh, weekly.replan)
+        weekly.refresh = lambda: ({}, {}, [], {})
+        weekly.replan = lambda **k: calls.append(k) or 0
+        try:
+            weekly.replan_request()
+            weekly.replan_request()
+        finally:
+            weekly.refresh, weekly.replan = orig
+        self.assertEqual(len(calls), 1)
+        self.assertEqual((calls[0]["days"], calls[0]["fresh"]), (3, True))
 
 
 class Server(unittest.TestCase):
@@ -136,6 +200,15 @@ class Server(unittest.TestCase):
         self.assertEqual(self.req("PUT", "/api/plan", plan, {"If-Match": "2000-01-01T00:00:00"})[0], 409)
         self.assertEqual(self.req("PUT", "/api/plan", plan, {"If-Match": mod})[0], 200)
         self.assertEqual(self.req("PUT", "/api/plan", {"plan": "nope"})[0], 400)
+
+    def test_replan_request_validated_and_written(self):
+        self.srv_mod.REPLAN = os.path.join(self.state, "replan-request.json")
+        self.assertEqual(self.req("POST", "/api/replan", {"days": 9})[0], 400)
+        self.assertEqual(self.req("POST", "/api/replan", {"days": 3, "fresh": "yes"})[0], 400)
+        code, body = self.req("POST", "/api/replan", {"days": 3, "fresh": True})
+        self.assertEqual(code, 202)
+        req = json.load(open(self.srv_mod.REPLAN))
+        self.assertEqual((req["days"], req["fresh"], req["id"]), (3, True, json.loads(body)["id"]))
 
     def test_approve_writes_approvals(self):
         json.dump([{"id": "recovery-2027-01-04", "kind": "recovery", "status": "pending"}], open(os.path.join(self.state, "proposals.json"), "w"))
