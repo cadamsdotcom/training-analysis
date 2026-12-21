@@ -54,5 +54,24 @@ class Conversion(unittest.TestCase):
         self.assertEqual(sum(rec["hr_hist"].values()), 3600)
 
 
+class FirstSync(unittest.TestCase):
+    def test_start_from_cache_then_data_then_export_then_30_days(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "out")
+            os.makedirs(out)
+            today = dt.date(2026, 12, 21)
+            self.assertEqual(sync.default_since({}, out, None, today), dt.date(2026, 11, 21), "nothing yet: 30 days")
+            gdir = os.path.join(tmp, "garmin")
+            os.makedirs(os.path.join(gdir, "DI-Connect-Fitness"))
+            rec = sync.to_export_format(dict(API_ACT, startTimeLocal="2026-12-12 07:40:00"))
+            rec.pop("source")
+            json.dump([{"summarizedActivitiesExport": [rec]}], open(os.path.join(gdir, "DI-Connect-Fitness", "x_summarizedActivities.json"), "w"))
+            self.assertEqual(sync.default_since({}, out, gdir, today), dt.date(2026, 12, 9), "first sync: export end - 3")
+            json.dump({"data_end": "2026-12-15"}, open(os.path.join(out, "data.json"), "w"))
+            self.assertEqual(sync.default_since({}, out, gdir, today), dt.date(2026, 12, 12))
+            cached = {"1": sync.to_export_format(dict(API_ACT, startTimeLocal="2026-12-20 06:00:00"))}
+            self.assertEqual(sync.default_since(cached, out, gdir, today), dt.date(2026, 12, 17))
+
+
 if __name__ == "__main__":
     unittest.main()

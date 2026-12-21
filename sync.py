@@ -5,8 +5,9 @@ Usage
 then rebuild as usual (main.py merges the cache with the exports):
   python3 -I main.py <garmin>/DI_CONNECT <runalyze> OUT_DIR
 
-Incremental: starts a few days before the newest activity already cached (or the end of the exported
-data in OUT_DIR/data.json) unless --since is given. Read-only against Garmin.
+Incremental: starts 3 days before the newest activity already synced; on a first sync, 3 days before the end
+of OUT_DIR/data.json or of the Garmin export (TRI_GARMIN_EXPORT), else 30 days ago. --since overrides.
+Read-only against Garmin.
 
 Cache layout (OUT_DIR/cache/garmin/):
   activities.json  {activityId: activity in the Garmin export's summarizedActivities format}
@@ -110,15 +111,21 @@ def write_json(path, obj):
     os.replace(tmp, path)
 
 
-def default_since(cache_acts, out):
-    dates = [dt.date.fromisoformat(dt.datetime.fromtimestamp(a["startTimeLocal"] / 1000, dt.timezone.utc).date().isoformat())
-             for a in cache_acts.values()]
+def default_since(cache_acts, out, garmin_export=None, today=None):
+    """Where an incremental sync starts: 3 days before the newest synced activity; on a first sync, 3 days
+    before the end of the data already built (data.json) or of the Garmin export; with neither, 30 days ago."""
+    back = dt.timedelta(days=3)
+    dates = [dt.datetime.fromtimestamp(a["startTimeLocal"] / 1000, dt.timezone.utc).date() for a in cache_acts.values()]
     if dates:
-        return max(dates) - dt.timedelta(days=3)
+        return max(dates) - back
     data = os.path.join(out, "data.json")
     if os.path.exists(data):
-        return dt.date.fromisoformat(json.load(open(data))["data_end"]) - dt.timedelta(days=3)
-    sys.exit("No cache or out/data.json yet: give --since YYYY-MM-DD (e.g. the day your export ends).")
+        return dt.date.fromisoformat(json.load(open(data))["data_end"]) - back
+    if garmin_export and os.path.isdir(garmin_export):
+        acts, _ = load.load_garmin_activities(garmin_export)
+        if acts:
+            return acts[-1]["date"] - back
+    return (today or dt.date.today()) - dt.timedelta(days=30)
 
 
 def sync_activities(cache, since, until):
@@ -199,7 +206,7 @@ def main(argv):
     cache = os.path.join(out, "cache", "garmin")
     os.makedirs(cache, exist_ok=True)
     until = dt.date.today()
-    since = since or default_since(read_json(os.path.join(cache, "activities.json"), {}), out)
+    since = since or default_since(read_json(os.path.join(cache, "activities.json"), {}), out, config.GARMIN_EXPORT)
     print(f"Syncing Garmin {since} → {until} into {cache}")
     try:
         found, new, failed, acts, streams = sync_activities(cache, since, until)
