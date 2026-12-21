@@ -15,8 +15,9 @@ Usage
 
 Auth: set INTERVALS_API_KEY (intervals.icu → Settings → Developer Settings). The key is read from the
 environment only; it is never printed or written to disk.
-State: TRI_STATE/pushed.json records what was sent and how intervals.icu stored it, so unchanged sessions
-are skipped. Sessions dropped from a re-generated plan are deleted (inside the window only).
+Sessions are matched by external_id (intervals.icu assigns its own uid). TRI_STATE/pushed.json records what
+was sent and how intervals.icu stored it, so unchanged sessions are skipped. Sessions dropped from a
+re-generated plan, and duplicates, are deleted (inside the window only).
 """
 import base64
 import hashlib
@@ -91,15 +92,23 @@ def load_state(path):
     if not os.path.exists(path):
         return {}
     st = json.load(open(path))
+    # keys are our external_ids; anything else (e.g. intervals.icu's own uids saved by an older version) is dropped
     if "events" in st:
-        return {u: (v if isinstance(v, dict) else {"sent": None, "stored": None}) for u, v in st["events"].items()}
-    return {u: {"sent": None, "stored": None} for u in st.get("uids", [])}  # oldest format: uids only
+        return {u: (v if isinstance(v, dict) else {"sent": None, "stored": None}) for u, v in st["events"].items()
+                if u.startswith("triplan-")}
+    return {u: {"sent": None, "stored": None} for u in st.get("uids", []) if u.startswith("triplan-")}
 
 
 def remote_events(start, end):
-    """Plan events currently on the intervals.icu calendar, keyed by uid."""
+    """Our events on the intervals.icu calendar, grouped by external_id (intervals.icu assigns its own uid,
+    so external_id is the stable key). A list per key, because earlier pushes may have left duplicates."""
     found = api("GET", "/events", None, f"oldest={start}&newest={end}") or []
-    return {e["uid"]: e for e in found if (e.get("uid") or "").startswith("triplan-")}
+    out = {}
+    for e in sorted(found, key=lambda e: e.get("id") or 0):
+        ext = e.get("external_id") or ""
+        if ext.startswith("triplan-"):
+            out.setdefault(ext, []).append(e)
+    return out
 
 
 WINDOW_DAYS = 7  # never program more than a week at once
@@ -116,8 +125,9 @@ def window(start, days=WINDOW_DAYS):
 
 def push_plan(path, send, test, start, days=WINDOW_DAYS):
     """Make intervals.icu's planned workouts in the window match the plan. Workouts there are output only:
-    a session changed or deleted by hand is replaced or recreated; unchanged sessions are not re-sent;
-    sessions no longer planned are deleted. Nothing outside the window (or today/past) is touched."""
+    sessions are matched by external_id; a changed one is updated in place, a missing one created, an
+    unchanged one skipped, duplicates and sessions no longer planned are deleted. Nothing outside the window
+    (or today/past) is touched."""
     plan, events = load_plan(path)
     first, last = window(start, days)
     in_window = lambda day: first <= day <= last  # noqa: E731
@@ -128,9 +138,10 @@ def push_plan(path, send, test, start, days=WINDOW_DAYS):
         state_path = legacy   # older layout: pushed.json next to the plan export
     state = load_state(state_path)
     if test:
-        events = [next(e for e in events if e["category"] == "WORKOUT" and "-quality" in e["uid"])]
-    uids = {e["uid"] for e in events}
-    doomed = sorted(u for u in set(state) - uids if in_window(u.split("-", 1)[1][:10])) if not test else []
+        events = [next(e for e in events if e["category"] == "WORKOUT" and "-quality" in e["external_id"])]
+    for e in events:
+        e.pop("uid", None)   # intervals.icu ignores it; external_id is the key
+    planned = {e["external_id"]: e for e in events}
 
     print(f"Pushing {first} to {last} ({days} day max, future only): {len(events)} sessions "
           f"({plan['plan'].get('style', '?')} taper)")
@@ -138,37 +149,46 @@ def push_plan(path, send, test, start, days=WINDOW_DAYS):
     for e in [e for e in events if e["category"] == "WORKOUT"][:2]:
         print(f"\n--- {e['start_date_local'][:10]} {e['type']}: {e['name']}\n{e['description']}")
 
-    # skip a session only if intervals.icu still holds exactly what we last sent
-    unchanged = set()
-    if os.environ.get("INTERVALS_API_KEY") and state:
-        remote = remote_events(first, last)
-        sent_fp = {e["uid"]: fingerprint(e) for e in events}
-        unchanged = {u for u in uids if state.get(u, {}).get("sent") == sent_fp[u]
-                     and u in remote and fingerprint(remote[u]) == state[u].get("stored")}
-    events = [e for e in events if e["uid"] not in unchanged]
-    if unchanged:
-        print(f"\n{len(unchanged)} session(s) unchanged: not re-sent.")
-    if doomed:
-        print(f"\nWill delete {len(doomed)} session(s) no longer in the plan.")
+    remote = remote_events(first, last) if os.environ.get("INTERVALS_API_KEY") else {}
+    create, update, unchanged, delete_ids = [], [], [], []
+    for ext, e in planned.items():
+        have = remote.get(ext, [])
+        if not have:
+            create.append(e)
+            continue
+        keep, extra = have[0], have[1:]
+        delete_ids += [x["id"] for x in extra]                       # duplicates from earlier pushes
+        st = state.get(ext, {})
+        if st.get("sent") == fingerprint(e) and st.get("stored") == fingerprint(keep):
+            unchanged.append(ext)
+        else:
+            update.append((keep["id"], e))                           # changed in the plan or by hand
+    if not test:
+        for ext, have in remote.items():
+            if ext not in planned and in_window(ext.split("-", 1)[1][:10]):
+                delete_ids += [x["id"] for x in have]               # no longer planned
+    print(f"\n{len(create)} to create, {len(update)} to update, {len(unchanged)} unchanged, {len(delete_ids)} to delete.")
     if not send:
-        print(f"\nDry run: nothing sent. Add --send to push {len(events)} events.")
+        print("Dry run: nothing sent. Add --send to push.")
         return
 
-    created = (api("POST", "/events/bulk", events, "upsertOnUid=true") or []) if events else []
-    unparsed = [c["name"] for c in created if c.get("category") == "WORKOUT"
-                and not ((c.get("workout_doc") or {}).get("steps"))]
-    print(f"\nPushed {len(created)} events.")
+    created = (api("POST", "/events/bulk", create) or []) if create else []
+    updated = [api("PUT", f"/events/{eid}", e) for eid, e in update]
+    stored = [x for x in created + updated if x]
+    unparsed = [c["name"] for c in stored if c.get("category") == "WORKOUT" and not ((c.get("workout_doc") or {}).get("steps"))]
+    print(f"\nCreated {len(created)}, updated {len(updated)} events.")
     if unparsed:
         print(f"intervals.icu did not parse steps for {len(unparsed)}: {unparsed[:5]}. Open one in intervals.icu to see why.")
-    if doomed:
-        res = api("PUT", "/events/bulk-delete", [{"external_id": u} for u in doomed])
-        print(f"Deleted {res.get('eventsDeleted') if res else '?'} superseded sessions.")
-        for u in doomed:
-            state.pop(u, None)
-    sent = {e["uid"]: fingerprint(e) for e in events}
-    for c in created:
-        if c.get("uid"):
-            state[c["uid"]] = {"sent": sent.get(c["uid"]), "stored": fingerprint(c)}
+    if delete_ids:
+        res = api("PUT", "/events/bulk-delete", [{"id": i} for i in delete_ids])
+        print(f"Deleted {res.get('eventsDeleted') if res else '?'} event(s) (duplicates or no longer planned).")
+    for ext in list(state):
+        if in_window(ext.split("-", 1)[1][:10]) and ext not in planned and not test:
+            state.pop(ext)
+    for x in stored:
+        ext = x.get("external_id")
+        if ext in planned:
+            state[ext] = {"sent": fingerprint(planned[ext]), "stored": fingerprint(x)}
     os.makedirs(config.STATE, exist_ok=True)
     tmp = config.PUSHED_FILE + ".tmp"
     with open(tmp, "w") as f:

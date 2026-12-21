@@ -13,24 +13,44 @@ import push  # noqa: E402
 
 
 class FakeIcu:
+    """Behaves like intervals.icu as observed: it assigns its own id and a random uid (ignoring ours), keeps
+    external_id, and POST /events/bulk always creates (no matching)."""
     def __init__(self):
-        self.store, self.posts = {}, []
+        self.store, self.posts, self.next_id = {}, [], 1000   # id -> event
+
+    def by_ext(self, ext):
+        return [e for e in self.store.values() if e.get("external_id") == ext]
 
     def __call__(self, method, path, body=None, query=""):
         if method == "POST" and path == "/events/bulk":
             self.posts.append(len(body))
             out = []
             for e in body:
-                ev = dict(e, id=1, workout_doc={"steps": [1]})
-                self.store[e["uid"]] = ev
+                self.next_id += 1
+                ev = dict(e, id=self.next_id, uid=f"rnd-{self.next_id}", workout_doc={"steps": [1]})
+                self.store[ev["id"]] = ev
                 out.append(ev)
             return out
+        if method == "PUT" and path.startswith("/events/") and path != "/events/bulk-delete":
+            eid = int(path.rsplit("/", 1)[1])
+            ev = dict(self.store[eid], **body)
+            ev["id"], ev["uid"] = eid, self.store[eid]["uid"]
+            self.store[eid] = ev
+            return ev
         if method == "GET" and path == "/events":
             # intervals.icu changes 'updated' itself after syncing to devices: must not look like an edit
             return [dict(v, updated="later") for v in self.store.values()]
         if method == "PUT" and path == "/events/bulk-delete":
-            return {"eventsDeleted": sum(1 for d in body if self.store.pop(d["external_id"], None))}
+            n = 0
+            for d in body:
+                ids = [d["id"]] if "id" in d else [e["id"] for e in self.by_ext(d["external_id"])]
+                for i in ids:
+                    n += self.store.pop(i, None) is not None
+            return {"eventsDeleted": n}
         raise AssertionError(f"unexpected call {method} {path}")
+
+    def exts(self):
+        return sorted(e["external_id"] for e in self.store.values())
 
 
 class PushTest(unittest.TestCase):
@@ -78,8 +98,9 @@ class PushTest(unittest.TestCase):
         self.push(a)
         self.assertEqual(len(self.icu.store), 4)
         out = self.push(a)
-        self.assertIn("Pushed 0 events", out)
+        self.assertIn("0 to create, 0 to update, 4 unchanged", out)
         self.assertEqual(self.icu.posts, [4])
+        self.assertEqual(len(self.icu.store), 4, "no duplicates on a second push")
 
     def test_dry_run_changes_nothing(self):
         out = self.push(self.plan_a(), send=False)
@@ -89,13 +110,30 @@ class PushTest(unittest.TestCase):
     def test_hand_edits_replaced_and_deletions_recreated(self):
         a = self.plan_a()
         self.push(a)
-        self.icu.store[a[1]["uid"]]["description"] = "- 20m 90% LTHR"   # edited in intervals.icu
-        del self.icu.store[a[2]["uid"]]                                   # deleted in intervals.icu
+        edited = self.icu.by_ext(a[1]["external_id"])[0]
+        edited["description"] = "- 20m 90% LTHR"                                   # edited in intervals.icu
+        self.icu.store.pop(self.icu.by_ext(a[2]["external_id"])[0]["id"])         # deleted in intervals.icu
         out = self.push(a)
-        self.assertEqual(self.icu.store[a[1]["uid"]]["description"], "- 30m 85-89% LTHR", "workouts are output only")
-        self.assertIn(a[2]["uid"], self.icu.store)
-        self.assertIn("2 session(s) unchanged", out)
-        self.assertIn("Pushed 2 events", out)
+        self.assertEqual(self.icu.by_ext(a[1]["external_id"])[0]["description"], "- 30m 85-89% LTHR", "workouts are output only")
+        self.assertEqual(self.icu.by_ext(a[1]["external_id"])[0]["id"], edited["id"], "updated in place, not re-created")
+        self.assertEqual(len(self.icu.by_ext(a[2]["external_id"])), 1)
+        self.assertIn("1 to create, 1 to update, 2 unchanged", out)
+
+    def test_existing_duplicates_are_cleaned_up(self):
+        a = self.plan_a()
+        self.push(a)
+        self.icu(  "POST", "/events/bulk", [dict(e) for e in a])                   # a buggy earlier push
+        self.assertEqual(len(self.icu.store), 8)
+        self.push(a)
+        self.assertEqual(self.icu.exts(), sorted(e["external_id"] for e in a))
+
+    def test_changed_plan_updates_in_place(self):
+        a = self.plan_a()
+        self.push(a)
+        ids = {e["external_id"]: e["id"] for e in self.icu.store.values()}
+        self.push([dict(a[0], name="Easy v2")] + a[1:])
+        self.assertEqual(self.icu.by_ext(a[0]["external_id"])[0]["name"], "Easy v2")
+        self.assertEqual({e["external_id"]: e["id"] for e in self.icu.store.values()}, ids)
 
     def test_days_limits_the_window(self):
         evs = [self.ev(k, "easy", f"Day {k}") for k in range(1, 10)]
@@ -109,14 +147,14 @@ class PushTest(unittest.TestCase):
         a = self.plan_a()
         self.push(a)
         self.push([a[0], a[3]], start=self.d(4))   # Q1 (day 3) is before --from: untouched
-        self.assertIn(a[1]["uid"], self.icu.store)
-        self.assertNotIn(a[2]["uid"], self.icu.store)  # Easy 2 (day 5) dropped and inside the window
-        self.assertIn(a[0]["uid"], self.icu.store)
+        self.assertTrue(self.icu.by_ext(a[1]["external_id"]))
+        self.assertFalse(self.icu.by_ext(a[2]["external_id"]))  # Easy 2 (day 5) dropped and inside the window
+        self.assertTrue(self.icu.by_ext(a[0]["external_id"]))
 
     def test_past_sessions_never_pushed(self):
         past = self.ev(-3, "easy", "Past")
         self.push([past] + self.plan_a())
-        self.assertNotIn(past["uid"], self.icu.store)
+        self.assertFalse(self.icu.by_ext(past["external_id"]))
 
     def test_never_more_than_seven_days_or_today(self):
         evs = [self.ev(k, "easy", f"Day {k}") for k in range(0, 12)]
@@ -132,7 +170,7 @@ class PushTest(unittest.TestCase):
         days = sorted(e["start_date_local"][:10] for e in self.icu.store.values())
         self.assertEqual((days[0], days[-1], len(days)), (self.d(10), self.d(16), 7))
         out = self.push(evs, start=self.d(10))
-        self.assertIn("Pushed 0 events", out)
+        self.assertIn("0 to create, 0 to update, 7 unchanged", out)
 
     def test_dotenv_parsing(self):
         p = os.path.join(self.tmp.name, ".env")
