@@ -6,7 +6,7 @@ data, and plans a season of A/B/C races. Each week it can reassess your fitness 
 the next 7 days of structured workouts to [intervals.icu](https://intervals.icu), which forwards them
 to Garmin Connect and Wahoo.
 
-- Python 3.9+ standard library only; Node 18+ for the planner command line and its tests.
+- Python 3.12+ standard library only; Node 18+ for the planner command line and its tests.
 - Everything personal (exports, caches, the plan, API keys) stays in git-ignored folders.
 - Licence: GPL-3.0-or-later (see `LICENSE`).
 
@@ -60,11 +60,16 @@ changed; renames don't count), unlocking locked weeks whose role changed (e.g. a
 race week). Locks are the only way to tell any refill to leave a week alone.
 
 **Sessions**: bike and swim quality sessions come from your Garmin workout library (e.g. a past coach's),
-optionally limited with `TRI_LIBRARY_SINCE` / `TRI_LIBRARY_SOURCE`. Run sessions are curated
-(`curated.py`): hill repeats and cruise intervals in base, cruise intervals in build, VO2 and race-pace work in
-peak, plus strides once a week. In peak weeks and the build-up to a B race, the Saturday run off the bike is
-at race pace, and peak long runs finish at race pace. With a CSS result, swim quality alternates weekly
-between library swims and CSS sets.
+optionally limited with `TRI_LIBRARY_SINCE` / `TRI_LIBRARY_SOURCE`. Run sessions are curated: hill
+repeats and cruise intervals in base, cruise intervals in build, VO2 and race-pace work in peak, plus strides
+once a week. In peak weeks and the build-up to a B race, the Saturday run off the bike is at race pace, and
+peak long runs finish at race pace. With a CSS result, swim quality alternates weekly between library swims
+and CSS sets.
+
+The curated sessions (runs, CSS sets, the FTP and CSS tests) are data in `sessions/run.toml`, `swim.toml`
+and `bike.toml`, in the library's step structure with targets as fractions of your thresholds. Each file
+lists the kinds the planner uses; to add a variation, copy a session, give it a new `id` and edit it.
+`tests/test_sessions.py` checks the files are well formed.
 
 **Tests**: an FTP test (20 min all-out; FTP = 95%) and a CSS test (400 m + 200 m; CSS = (t400 - t200) / 2)
 are scheduled when the last result is missing or 8+ weeks old, never in race, taper or recovery weeks.
@@ -95,7 +100,7 @@ backing up), `NTFY_URL` (notifications), `TRI_PUBLIC_URL` (links in notification
 | `races.py` | Fetches A/B/C races from intervals.icu; reads the distance from the name |
 | `main.py` | Rebuilds `data.json` and `report.html` from the exports plus synced data |
 | `load.py`, `analyze.py`, `zones.py`, `library.py` | Loading, analysis, zones (incl. FTP / CSS from tests), workout library |
-| `curated.py` | Curated run sessions, CSS swim sets, FTP and CSS tests |
+| `curated.py`, `sessions/` | Loads the curated sessions (run sessions, CSS swim sets, FTP and CSS tests) from `sessions/*.toml` |
 | `planner.js` | Planner core (season, tapers, projection, sessions, export), shared by the page and `plan_cli.mjs` |
 | `plan_cli.mjs` | Runs the planner headless for the weekly job |
 | `report.py`, `template.html` | The interactive report |

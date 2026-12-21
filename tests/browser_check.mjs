@@ -48,7 +48,8 @@ try {
   await ev(`document.querySelector('#p-fill').click(); 1`);
   const phases = await ev(`S.plan.weeks.map((w, i) => P.phaseOf(S, i))`);
   check("B race phases present", ["B taper", "B race", "Recovery", "Rebuild"].every(p => phases.some(x => x.startsWith(p))), phases.filter(x => !["Base", "Build", "Peak"].includes(x)).join(", "));
-  check("A race is the last week", /^A race: Test Olympic/.test(phases.at(-1)), phases.at(-1));
+  // the last week is an A race (the what-if can share a date with a real A race in the calendar)
+  check("A race is the last week", /^A race: /.test(phases.at(-1)), phases.at(-1));
   const r = await ev(`(() => { const p = P.project(S); const a = P.aRaces(S)[0]; return { tsb: p.mornings[a.date].tsb, band: P.constants.TSB_BAND[S.plan.style][a.kind] }; })()`);
   check("personal taper lands A-race morning TSB inside your band", r.tsb >= r.band[0] - 1 && r.tsb <= r.band[1] + 1, `TSB ${r.tsb.toFixed(1)}, band ${r.band}`);
   const tiles = await ev(`[...document.querySelectorAll('#p-tiles .tile .k')].map(x => x.textContent)`);

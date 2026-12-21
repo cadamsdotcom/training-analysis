@@ -1,0 +1,20 @@
+# Curated bike sessions (step structure: see run.toml). Power targets are fractions of FTP.
+# Kinds the planner uses: test-ftp (the FTP test; the name must contain "FTP test" so the ride that
+# follows it is found).
+sport = "bike"
+
+[[session]]
+id = "ftp-test"
+name = "FTP test (20 min)"
+kind = "test-ftp"
+steps = [
+  { role = "warmup", label = "Easy", target = { type = "power", lo = 0.50, hi = 0.70 }, dur_s = 900 },
+  { repeat = 2, steps = [
+    { role = "work", label = "Hard", target = { type = "power", lo = 1.05, hi = 1.15 }, dur_s = 60 },
+    { role = "rest", label = "Easy", target = { type = "power", lo = 0.50, hi = 0.70 }, dur_s = 60 },
+  ] },
+  { role = "work", label = "Hard, controlled", target = { type = "power", lo = 1.00, hi = 1.05 }, dur_s = 300 },
+  { role = "rest", label = "Easy", target = { type = "power", lo = 0.50, hi = 0.70 }, dur_s = 600 },
+  { role = "work", label = "20 min all-out, as even as you can", target = { type = "none" }, dur_s = 1200 },
+  { role = "cooldown", label = "Easy", target = { type = "power", lo = 0.50, hi = 0.70 }, dur_s = 600 },
+]

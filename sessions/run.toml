@@ -1,0 +1,186 @@
+# Curated run sessions. Steps use the library's structure (see library.py):
+#   { role, label, dur_s | dist_m, target }  or  { repeat, steps = [...] }
+#   role: warmup | work | rest | cooldown
+#   target: { type = "hr" | "pace" | "power" | "none", lo, hi }, fractions of your threshold:
+#     hr = threshold HR (LTHR); pace = threshold speed (1.05 = 5% faster); power = FTP
+# Kinds the planner uses: hills, threshold, vo2, race-olympic, race-70.3, strides (block appended to an
+# easy run), brick-olympic, brick-70.3 (run off the bike).
+sport = "run"
+
+[[session]]
+id = "hills-1"
+name = "Hill repeats 8 × 60 s"
+kind = "hills"
+steps = [
+  { role = "warmup", label = "Warm up easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 900 },
+  { repeat = 8, steps = [
+    { role = "work", label = "Hard uphill, strong form", target = { type = "none" }, dur_s = 60 },
+    { role = "rest", label = "Jog back down", target = { type = "none" }, dur_s = 90 },
+  ] },
+  { role = "cooldown", label = "Cool down easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 600 },
+]
+
+[[session]]
+id = "hills-2"
+name = "Hill repeats 10 × 75 s"
+kind = "hills"
+steps = [
+  { role = "warmup", label = "Warm up easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 900 },
+  { repeat = 10, steps = [
+    { role = "work", label = "Hard uphill, strong form", target = { type = "none" }, dur_s = 75 },
+    { role = "rest", label = "Jog back down", target = { type = "none" }, dur_s = 105 },
+  ] },
+  { role = "cooldown", label = "Cool down easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 600 },
+]
+
+[[session]]
+id = "thr-1"
+name = "Cruise intervals 3 × 8 min"
+kind = "threshold"
+steps = [
+  { role = "warmup", label = "Warm up easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 720 },
+  { repeat = 3, steps = [
+    { role = "work", label = "Threshold", target = { type = "pace", lo = 0.97, hi = 1.00 }, dur_s = 480 },
+    { role = "rest", label = "Jog", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 120 },
+  ] },
+  { role = "cooldown", label = "Cool down easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 480 },
+]
+
+[[session]]
+id = "thr-2"
+name = "Cruise intervals 4 × 8 min"
+kind = "threshold"
+steps = [
+  { role = "warmup", label = "Warm up easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 720 },
+  { repeat = 4, steps = [
+    { role = "work", label = "Threshold", target = { type = "pace", lo = 0.97, hi = 1.00 }, dur_s = 480 },
+    { role = "rest", label = "Jog", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 120 },
+  ] },
+  { role = "cooldown", label = "Cool down easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 480 },
+]
+
+[[session]]
+id = "thr-3"
+name = "Cruise intervals 3 × 10 min"
+kind = "threshold"
+steps = [
+  { role = "warmup", label = "Warm up easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 720 },
+  { repeat = 3, steps = [
+    { role = "work", label = "Threshold", target = { type = "pace", lo = 0.97, hi = 1.00 }, dur_s = 600 },
+    { role = "rest", label = "Jog", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 120 },
+  ] },
+  { role = "cooldown", label = "Cool down easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 480 },
+]
+
+[[session]]
+id = "vo2-1"
+name = "VO2 5 × 3 min"
+kind = "vo2"
+steps = [
+  { role = "warmup", label = "Warm up easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 900 },
+  { repeat = 5, steps = [
+    { role = "work", label = "5K effort", target = { type = "pace", lo = 1.04, hi = 1.08 }, dur_s = 180 },
+    { role = "rest", label = "Jog", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 150 },
+  ] },
+  { role = "cooldown", label = "Cool down easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 600 },
+]
+
+[[session]]
+id = "vo2-2"
+name = "VO2 4 × 4 min"
+kind = "vo2"
+steps = [
+  { role = "warmup", label = "Warm up easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 900 },
+  { repeat = 4, steps = [
+    { role = "work", label = "5K effort", target = { type = "pace", lo = 1.04, hi = 1.08 }, dur_s = 240 },
+    { role = "rest", label = "Jog", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 180 },
+  ] },
+  { role = "cooldown", label = "Cool down easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 600 },
+]
+
+[[session]]
+id = "race-oly-1"
+name = "Race pace 3 × 2 km (Olympic)"
+kind = "race-olympic"
+steps = [
+  { role = "warmup", label = "Warm up easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 720 },
+  { repeat = 3, steps = [
+    { role = "work", label = "Olympic race pace", target = { type = "pace", lo = 0.95, hi = 1.00 }, dist_m = 2000 },
+    { role = "rest", label = "Jog", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 150 },
+  ] },
+  { role = "cooldown", label = "Cool down easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 480 },
+]
+
+[[session]]
+id = "race-oly-2"
+name = "Race pace 4 × 1.5 km (Olympic)"
+kind = "race-olympic"
+steps = [
+  { role = "warmup", label = "Warm up easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 720 },
+  { repeat = 4, steps = [
+    { role = "work", label = "Olympic race pace", target = { type = "pace", lo = 0.95, hi = 1.00 }, dist_m = 1500 },
+    { role = "rest", label = "Jog", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 120 },
+  ] },
+  { role = "cooldown", label = "Cool down easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 480 },
+]
+
+[[session]]
+id = "race-half-1"
+name = "Race pace 3 × 10 min (70.3)"
+kind = "race-70.3"
+steps = [
+  { role = "warmup", label = "Warm up easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 720 },
+  { repeat = 3, steps = [
+    { role = "work", label = "70.3 race pace", target = { type = "pace", lo = 0.88, hi = 0.92 }, dur_s = 600 },
+    { role = "rest", label = "Jog", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 120 },
+  ] },
+  { role = "cooldown", label = "Cool down easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 480 },
+]
+
+[[session]]
+id = "race-half-2"
+name = "Race pace 2 × 15 min (70.3)"
+kind = "race-70.3"
+steps = [
+  { role = "warmup", label = "Warm up easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 720 },
+  { repeat = 2, steps = [
+    { role = "work", label = "70.3 race pace", target = { type = "pace", lo = 0.88, hi = 0.92 }, dur_s = 900 },
+    { role = "rest", label = "Jog", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 180 },
+  ] },
+  { role = "cooldown", label = "Cool down easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 480 },
+]
+
+[[session]]
+id = "strides"
+name = "Strides 6 × 20 s"
+kind = "strides"
+steps = [
+  { repeat = 6, steps = [
+    { role = "work", label = "Stride, quick and relaxed", target = { type = "pace", lo = 1.10, hi = 1.20 }, dur_s = 20 },
+    { role = "rest", label = "Walk", target = { type = "none" }, dur_s = 60 },
+  ] },
+]
+
+[[session]]
+id = "brick-oly-1"
+name = "Off the bike: 3 × 1 km at Olympic race pace"
+kind = "brick-olympic"
+steps = [
+  { repeat = 3, steps = [
+    { role = "work", label = "Olympic race pace", target = { type = "pace", lo = 0.95, hi = 1.00 }, dist_m = 1000 },
+    { role = "rest", label = "Jog", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 90 },
+  ] },
+  { role = "cooldown", label = "Easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 300 },
+]
+
+[[session]]
+id = "brick-half-1"
+name = "Off the bike: 2 × 10 min at 70.3 race pace"
+kind = "brick-70.3"
+steps = [
+  { repeat = 2, steps = [
+    { role = "work", label = "70.3 race pace", target = { type = "pace", lo = 0.88, hi = 0.92 }, dur_s = 600 },
+    { role = "rest", label = "Jog", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 120 },
+  ] },
+  { role = "cooldown", label = "Easy", target = { type = "hr", lo = 0.80, hi = 0.89 }, dur_s = 300 },
+]

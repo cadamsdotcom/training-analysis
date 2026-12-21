@@ -1,0 +1,71 @@
+# Curated swim sessions (step structure: see run.toml). Pace targets are fractions of CSS speed.
+# Kinds the planner uses: css (sets at CSS, alternate weeks), test-css (the CSS test; the name must
+# contain "CSS test" so the swim that follows it is found).
+sport = "swim"
+
+[[session]]
+id = "css-1"
+name = "CSS 10 × 100 m"
+kind = "css"
+steps = [
+  { role = "warmup", label = "Easy choice", target = { type = "none" }, dist_m = 400 },
+  { repeat = 4, steps = [
+    { role = "work", label = "Build", target = { type = "none" }, dist_m = 50 },
+    { role = "rest", label = "Rest", target = { type = "none" }, dur_s = 15 },
+  ] },
+  { repeat = 10, steps = [
+    { role = "work", label = "At CSS", target = { type = "pace", lo = 0.99, hi = 1.01 }, dist_m = 100 },
+    { role = "rest", label = "Rest", target = { type = "none" }, dur_s = 15 },
+  ] },
+  { role = "cooldown", label = "Easy", target = { type = "none" }, dist_m = 200 },
+]
+
+[[session]]
+id = "css-2"
+name = "CSS 5 × 200 m"
+kind = "css"
+steps = [
+  { role = "warmup", label = "Easy choice", target = { type = "none" }, dist_m = 400 },
+  { repeat = 4, steps = [
+    { role = "work", label = "Build", target = { type = "none" }, dist_m = 50 },
+    { role = "rest", label = "Rest", target = { type = "none" }, dur_s = 15 },
+  ] },
+  { repeat = 5, steps = [
+    { role = "work", label = "CSS + 2 s per 100", target = { type = "pace", lo = 0.97, hi = 0.99 }, dist_m = 200 },
+    { role = "rest", label = "Rest", target = { type = "none" }, dur_s = 20 },
+  ] },
+  { role = "cooldown", label = "Easy", target = { type = "none" }, dist_m = 200 },
+]
+
+[[session]]
+id = "css-3"
+name = "CSS 3 × 300 m"
+kind = "css"
+steps = [
+  { role = "warmup", label = "Easy choice", target = { type = "none" }, dist_m = 400 },
+  { repeat = 4, steps = [
+    { role = "work", label = "Build", target = { type = "none" }, dist_m = 50 },
+    { role = "rest", label = "Rest", target = { type = "none" }, dur_s = 15 },
+  ] },
+  { repeat = 3, steps = [
+    { role = "work", label = "CSS + 3 s per 100", target = { type = "pace", lo = 0.96, hi = 0.98 }, dist_m = 300 },
+    { role = "rest", label = "Rest", target = { type = "none" }, dur_s = 30 },
+  ] },
+  { role = "cooldown", label = "Easy", target = { type = "none" }, dist_m = 200 },
+]
+
+[[session]]
+id = "css-test"
+name = "CSS test (400 + 200)"
+kind = "test-css"
+steps = [
+  { role = "warmup", label = "Easy choice", target = { type = "none" }, dist_m = 400 },
+  { repeat = 4, steps = [
+    { role = "work", label = "Build", target = { type = "none" }, dist_m = 50 },
+    { role = "rest", label = "Rest", target = { type = "none" }, dur_s = 15 },
+  ] },
+  { role = "work", label = "400 all-out, even pace (press lap at the end)", target = { type = "none" }, dist_m = 400 },
+  { role = "rest", label = "Easy recovery", target = { type = "none" }, dur_s = 300 },
+  { role = "work", label = "200 all-out (press lap at the end)", target = { type = "none" }, dist_m = 200 },
+  { role = "cooldown", label = "Easy", target = { type = "none" }, dist_m = 200 },
+]

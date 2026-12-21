@@ -33,6 +33,36 @@ class Curated(unittest.TestCase):
         self.assertRegex(names["test-ftp"], r"(?i)ftp\s*test")
         self.assertRegex(names["test-css"], r"(?i)css\s*test")
 
+    def test_session_files_are_well_formed(self):
+        """sessions/*.toml: known sport and kind, unique ids, every step complete."""
+        kinds = {"run": {"hills", "threshold", "vo2", "race-olympic", "race-70.3", "strides", "brick-olympic", "brick-70.3"},
+                 "swim": {"css", "test-css"}, "bike": {"test-ftp"}}
+        lib = curated.sessions({"run_threshold_pace": 285})
+        self.assertEqual(len({w["id"] for w in lib}), len(lib), "duplicate session id")
+
+        def check(steps, where, depth=0):
+            self.assertTrue(steps, where)
+            for s in steps:
+                if "repeat" in s:
+                    self.assertEqual(depth, 0, f"{where}: nested repeat")
+                    self.assertIsInstance(s["repeat"], int, where)
+                    self.assertGreaterEqual(s["repeat"], 1, where)
+                    check(s["steps"], where, depth + 1)
+                    continue
+                self.assertIn(s.get("role"), ("warmup", "work", "rest", "cooldown"), where)
+                self.assertIsInstance(s.get("label"), str, where)
+                self.assertEqual(("dur_s" in s) + ("dist_m" in s), 1, f"{where}: needs exactly one of dur_s, dist_m")
+                self.assertGreater(s.get("dur_s", s.get("dist_m")), 0, where)
+                t = s.get("target", {})
+                self.assertIn(t.get("type"), ("hr", "pace", "power", "none"), where)
+                if t["type"] != "none":
+                    self.assertTrue(0.3 <= t["lo"] <= t["hi"] <= 1.6, f"{where}: target {t}")
+
+        for w in lib:
+            self.assertIn(w["sport"], kinds, w["id"])
+            self.assertIn(w["kind"], kinds[w["sport"]], f"{w['id']}: unknown kind")
+            check(w["steps"], w["id"])
+
 
 class Eligibility(unittest.TestCase):
     def test_since_source_and_curated_runs(self):
