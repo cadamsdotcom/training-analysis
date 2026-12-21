@@ -107,3 +107,13 @@ def summary(raw):
             "dist_m": [r[5] / 100 if 5 in r else None for r in recs],
         },
     }
+
+
+def laps(raw):
+    """[(distance_m, seconds)] for each lap (FIT lap message 19: 9 total_distance cm, 7 total_elapsed_time ms).
+    Pool swims record one lap per interval / rest, so a CSS test's 400 and 200 show up as laps."""
+    out = []
+    for g, r in messages(raw):
+        if g == 19:
+            out.append((round(r.get(9, 0) / 100, 1), round(r.get(7, 0) / 1000, 1)))
+    return out

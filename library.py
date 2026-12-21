@@ -169,3 +169,14 @@ def load_library(gdir, thr_at, current_thr):
                     "est_s": est, "hard_s": hard, "steps": steps})
     out.sort(key=lambda x: (x["sport"], x["kind"], x["created"]))
     return out
+
+
+def mark_eligible(lib, since="", source="", run_sessions="curated"):
+    """Flag which library sessions the planner may use (bike/swim by date and source; run only if
+    run_sessions == "library", otherwise the curated run sessions are used instead)."""
+    for w in lib:
+        ok = (not since or w["created"] >= since) and (not source or w.get("source") == source)
+        if w["sport"] == "run":
+            ok = ok and run_sessions == "library"
+        w["eligible"] = ok
+    return lib

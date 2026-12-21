@@ -148,3 +148,39 @@ def intensity_split(rec, sport, z):
         else:
             hi += sec
     return lo, mid, hi
+
+
+def apply_tests(zs, acts, today):
+    """Results of test sessions (named "FTP test ..." / "CSS test ...", as the planner schedules them).
+    FTP = 95% of the test ride's 20-min power, if the test is from the last 120 days.
+    CSS = (t400 - t200) / 2 seconds per 100 m from the test swim's fastest ~400 m and ~200 m laps.
+    Records the latest test dates so the planner knows when the next test is due (every 8 weeks)."""
+    import re
+
+    def named(a, pat):
+        return re.search(pat, a.get("name") or "", re.I)
+    ftp_tests = sorted((a for a in acts if a["sport"] == "bike" and named(a, r"ftp\s*test")), key=lambda a: a["date"])
+    zs["ftp_source"] = "estimated from your rides"
+    zs["ftp_test_date"] = ftp_tests[-1]["date"].isoformat() if ftp_tests else None
+    with_power = [a for a in ftp_tests if (a.get("stream") or {}).get("p20")]
+    if with_power and (today - with_power[-1]["date"]).days <= 120:
+        t = with_power[-1]
+        zs["ftp"] = round(0.95 * t["stream"]["p20"])
+        zs["ftp_source"] = f"FTP test {t['date'].isoformat()}"
+    css_tests = sorted((a for a in acts if a["sport"] == "swim" and named(a, r"css\s*test")), key=lambda a: a["date"])
+    zs["css_test_date"] = css_tests[-1]["date"].isoformat() if css_tests else None
+    zs.setdefault("swim_css", None)
+    for t in reversed(css_tests):
+        laps = (t.get("stream") or {}).get("laps") or []
+        t400 = min((s for d, s in laps if abs(d - 400) <= 10 and s > 0), default=None)
+        t200 = min((s for d, s in laps if abs(d - 200) <= 10 and s > 0), default=None)
+        if t400 and t200 and t400 > t200:
+            zs["swim_css"] = round((t400 - t200) / 2, 1)
+            zs["css_source"] = f"CSS test {t['date'].isoformat()} (400 in {fmt_mmss(t400)}, 200 in {fmt_mmss(t200)})"
+            break
+    zs["tables"] = tables(zs)
+    return zs
+
+
+def fmt_mmss(sec):
+    return f"{int(sec // 60)}:{int(round(sec % 60)):02d}"

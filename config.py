@@ -6,6 +6,9 @@ TRI_DATA             caches + data.json (rebuildable)                        def
 TRI_SITE             files served to the browser (report.html, weekly/)     default: TRI_DATA
 TRI_STATE            training-plan.json, pushed.json, races.json, proposals,
                      approvals, PAUSE (the only part to back up)             default: ./state
+TRI_LIBRARY_SINCE    bike/swim library sessions created on/after this date   default: all
+TRI_LIBRARY_SOURCE   bike/swim library sessions from this source only        default: all
+TRI_RUN_SESSIONS     curated (standard sessions) or library                  default: curated
 """
 import os
 import sys
@@ -27,6 +30,11 @@ RUNALYZE_EXPORT = _path("TRI_RUNALYZE_EXPORT", None)
 DATA = _path("TRI_DATA", os.path.join(HERE, "out"))
 SITE = _path("TRI_SITE", DATA)
 STATE = _path("TRI_STATE", os.path.join(HERE, "state"))
+
+# Which sessions the planner may use (personal choices; defaults: everything in the Garmin workout library)
+LIBRARY_SINCE = os.environ.get("TRI_LIBRARY_SINCE", "")        # e.g. 2025-01-01: bike/swim library sessions from then on
+LIBRARY_SOURCE = os.environ.get("TRI_LIBRARY_SOURCE", "")      # e.g. TrainingPeaks: only sessions from that source
+RUN_SESSIONS = os.environ.get("TRI_RUN_SESSIONS", "curated")   # curated | library
 
 PLAN_FILE = os.path.join(STATE, "training-plan.json")
 PUSHED_FILE = os.path.join(STATE, "pushed.json")

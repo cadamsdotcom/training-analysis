@@ -157,9 +157,12 @@ def sync_activities(cache, since, until):
                 raw = g.get(f"/download-service/files/activity/{key}", raw=True)
                 with open(fit_path, "wb") as f:
                     f.write(raw)
-            decoded = fitfile.summary(open(fit_path, "rb").read())
+            raw = open(fit_path, "rb").read()
+            decoded = fitfile.summary(raw)
             if decoded:
                 streams[key] = stream_record(a, decoded)
+                if STREAM_SPORT.get((a.get("activityType") or {}).get("typeKey")) == "Swimming":
+                    streams[key]["laps"] = fitfile.laps(raw)   # a CSS test's 400 and 200 are laps
         except (g.GarminError, ValueError, KeyError, IndexError, StopIteration) as e:
             failed += 1
             print(f"  could not use the file for {a['startTimeLocal'][:16]} {(a.get('activityType') or {}).get('typeKey')}: {e}")

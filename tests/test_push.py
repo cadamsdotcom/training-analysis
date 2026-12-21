@@ -47,6 +47,15 @@ class FakeIcu:
                 for i in ids:
                     n += self.store.pop(i, None) is not None
             return {"eventsDeleted": n}
+        if path.startswith("/sport-settings/"):
+            sport = path.rsplit("/", 1)[1]
+            self.settings = getattr(self, "settings", {"Run": {"lthr": 170}, "Ride": {"ftp": 230}, "Swim": {"threshold_pace": 0.9}})
+            if method == "GET":
+                if sport not in self.settings:
+                    raise SystemExit("HTTP 404")
+                return self.settings[sport]
+            self.settings[sport].update(body)
+            return self.settings[sport]
         raise AssertionError(f"unexpected call {method} {path}")
 
     def exts(self):
@@ -171,6 +180,19 @@ class PushTest(unittest.TestCase):
         self.assertEqual((days[0], days[-1], len(days)), (self.d(10), self.d(16), 7))
         out = self.push(evs, start=self.d(10))
         self.assertIn("0 to create, 0 to update, 7 unchanged", out)
+
+    def test_zones_include_swim_css(self):
+        data = os.path.join(self.tmp.name, "data.json")
+        json.dump({"zones": {"run_lthr": 171, "bike_lthr": 162, "max_hr": 189, "ftp": 247, "run_threshold_pace": 285,
+                             "swim_css": 105.0}}, open(data, "w"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            push.sync_zones(data, send=True)
+        self.assertEqual(self.icu.settings["Ride"]["ftp"], 247)
+        self.assertAlmostEqual(self.icu.settings["Swim"]["threshold_pace"], 100 / 105, places=3)
+        del self.icu.settings["Swim"]                     # no swim settings in intervals.icu: skipped, not fatal
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            push.sync_zones(data, send=True)
+        self.assertIn("Swim: no sport settings", out.getvalue())
 
     def test_dotenv_parsing(self):
         p = os.path.join(self.tmp.name, ".env")

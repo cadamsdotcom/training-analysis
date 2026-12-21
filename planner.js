@@ -30,6 +30,10 @@ const B_SHAPE = { Sprint: { pre: 1, race: 0.75, rec: 0.9, rebuild: 1 }, Olympic:
 const C_RACE_MULT = 0.85;                                                   // C race: no pre-taper, slightly lighter week
 const A_REC = { Sprint: 0.8, Olympic: 0.7, "70.3": 0.5, Ironman: 0.35 };     // the week after an A race
 const KIND_VOLUME = { Sprint: 0.9, Olympic: 1, "70.3": 1.15, Ironman: 1.35 };
+// race pace as a fraction of threshold run speed, and which curated race / brick sessions match a race type
+const RACE_PACE = { Sprint: [0.98, 1.03], Olympic: [0.95, 1.00], "70.3": [0.88, 0.92], Ironman: [0.82, 0.86] };
+const RACE_KEY = { Sprint: "olympic", Olympic: "olympic", "70.3": "70.3", Ironman: "70.3" };
+const TEST_EVERY_DAYS = 56;   // FTP and CSS retests every 8 weeks
 const QUALITY_BY_PHASE = {
   run: { Base: ["tempo", "threshold"], Build: ["threshold", "tempo"], Peak: ["vo2", "threshold"], Taper: ["threshold", "vo2"] },
   bike: { Base: ["tempo", "threshold"], Build: ["threshold", "tempo"], Peak: ["threshold"], Taper: ["threshold"] },
@@ -284,7 +288,8 @@ function createPlanner(D) {
   function stepSecs(s, sport) {
     if (s.dur_s) return s.dur_s;
     let sp = SPEED[sport];
-    if (s.target.type === "pace" && D.zones.run_threshold_pace) sp = (1000 / D.zones.run_threshold_pace) * (s.target.lo + s.target.hi) / 2;
+    if (s.target.type === "pace" && sport === "run" && D.zones.run_threshold_pace) sp = (1000 / D.zones.run_threshold_pace) * (s.target.lo + s.target.hi) / 2;
+    if (s.target.type === "pace" && sport === "swim" && D.zones.swim_css) sp = (100 / D.zones.swim_css) * (s.target.lo + s.target.hi) / 2;
     return s.dist_m / sp;
   }
   const sessSecs = (steps, sport) => flatSteps(steps).reduce((a, [s, m]) => a + m * stepSecs(s, sport), 0);
@@ -297,7 +302,7 @@ function createPlanner(D) {
     target: sport === "bike" ? { type: "power", lo: 0.56, hi: 0.75 } : sport === "run" ? { type: "hr", lo: 0.85, hi: 0.89 } : { type: "none" } });
   function pickLibrary(S, sport, kinds, key, usage, wantSecs) {
     for (const kind of kinds) {
-      let c = LIB.filter(w => w.sport === sport && w.kind === kind && w.est_s <= QCAP_MIN[sport] * 60);
+      let c = LIB.filter(w => w.eligible !== false && w.sport === sport && w.kind === kind && w.est_s <= QCAP_MIN[sport] * 60);
       if (!c.length) continue;
       if (wantSecs) c = c.sort((a, b) => Math.abs(a.est_s - wantSecs) - Math.abs(b.est_s - wantSecs)).slice(0, 6);
       if (S.sessions.overrides[key]) { const o = LIB.find(w => w.id === S.sessions.overrides[key]); if (o) return o; }
@@ -309,8 +314,31 @@ function createPlanner(D) {
   const PHASE_KEY = { arace: "Taper", taper: "Taper", brace: "Taper", bpre: "Taper", crace: "Build", arec: "Base", brec: "Base",
                       arebuild: "Build", brebuild: "Build", base: "Base", build: "Build", peak: "Peak" };
 
+  // weeks leading into a B race (the 2 weeks before it, and its week): race-pace bricks, no tests
+  function bBuild(S, wk) {
+    return allRaces(S).some(r => r.priority === "B" && [0, 1, 2].some(k => weekOffset(wk, k) === mondayOf(r.date)));
+  }
+  // FTP and CSS tests: first due one placed in the next eligible week, then every 8 weeks.
+  function testWeeks(S) {
+    const out = { ftp: new Set(), css: new Set() };
+    const ok = (i) => ["base", "build", "peak", "arebuild", "brebuild"].includes(phaseInfo(S, i).key) && !bBuild(S, S.plan.weeks[i].week)
+      && !(phaseInfo(S, i).local > 0 && (phaseInfo(S, i).local + 1) % 4 === 0 && ["base", "build"].includes(phaseInfo(S, i).key));
+    for (const [kind, last] of [["ftp", D.zones.ftp_test_date], ["css", D.zones.css_test_date]]) {
+      let due = last ? iso(new Date(toD(last).getTime() + TEST_EVERY_DAYS * DAY)) : startWeek;
+      S.plan.weeks.forEach((w, i) => {
+        if (weekOffset(w.week, 1) <= due || !ok(i)) return;
+        if (kind === "css" && out.ftp.has(i)) return;   // keep the two tests in different weeks
+        out[kind].add(i);
+        due = iso(new Date(toD(w.week).getTime() + TEST_EVERY_DAYS * DAY));
+      });
+    }
+    return out;
+  }
+  const byKind = (sport, kind) => LIB.find(x => x.eligible !== false && x.sport === sport && x.kind === kind);
+
   function generateSessions(S) {
     const out = [], usage = {}, races = allRaces(S), tmpl = S.tmpl;
+    const tests = testWeeks(S);
     S.plan.weeks.forEach((w, i) => {
       const ph = phaseInfo(S, i), mon = w.week;
       const phaseKey = PHASE_KEY[ph.key] || "Build", kindNow = kindForWeek(S, w.week);
@@ -330,6 +358,14 @@ function createPlanner(D) {
           .map(s => ({ ...s, role: raceIdx >= 0 && s.role === "long" ? "easy" : s.role }));
         const sessions = [];
         for (const s of usable.filter(s => s.role === "brick" && !(raceIdx > 0 && s.di === raceIdx - 1))) {
+          const raceBrick = !recoveryWeek && (ph.key === "peak" || ph.key === "bpre" || (bBuild(S, w.week) && raceIdx < 0)) && byKind("run", `brick-${RACE_KEY[kindNow]}`);
+          if (raceBrick) {
+            const steps = taperF < 1 || ph.key === "bpre" ? scaleReps(raceBrick.steps, 0.7) : raceBrick.steps;
+            const secs = sessSecs(steps, sp);
+            sessions.push({ date: days[s.di], sport: sp, role: "brick", name: raceBrick.name, kind: raceBrick.kind, libId: raceBrick.id, steps, secs });
+            budget -= secs;
+            continue;
+          }
           const secs = (taperF < 1 ? 10 : 15) * 60;
           const steps = [{ role: "work", label: "Run off the bike", dur_s: secs, target: { type: "hr", lo: phaseKey === "Base" ? 0.85 : 0.90, hi: phaseKey === "Base" ? 0.89 : 0.95 } }];
           sessions.push({ date: days[s.di], sport: sp, role: "brick", name: `Run off the bike ${secs / 60}m`, steps, secs });
@@ -352,12 +388,20 @@ function createPlanner(D) {
           if (raceIdx >= 0 && s.di === raceIdx - 1) { s.role = "easy"; continue; }
           const key = `${days[s.di]}|${sp}|quality`;
           const nq = usable.filter(x => x.role === "quality").length || 1;
-          const wk = pickLibrary(S, sp, QUALITY_BY_PHASE[sp][phaseKey] || ["threshold"], key, usage, Math.max(2400, budget / nq));
+          let kinds = QUALITY_BY_PHASE[sp][phaseKey] || ["threshold"];
+          const test = (sp === "bike" && tests.ftp.has(i) && byKind("bike", "test-ftp")) || (sp === "swim" && tests.css.has(i) && byKind("swim", "test-css"));
+          if (sp === "run") {
+            const race = `race-${RACE_KEY[kindNow]}`;
+            kinds = { Base: i % 2 ? ["threshold", "hills"] : ["hills", "threshold"], Build: ["threshold", "tempo"],
+                      Peak: i % 2 ? [race, "vo2", "threshold"] : ["vo2", race, "threshold"], Taper: [race, "threshold", "vo2"] }[phaseKey] || ["threshold"];
+          }
+          if (sp === "swim" && i % 2 === 1 && D.zones.swim_css) kinds = ["css", ...kinds];   // CSS sets every other week
+          const wk = test || pickLibrary(S, sp, kinds, key, usage, Math.max(2400, budget / nq));
           if (!wk) { s.role = "easy"; continue; }
           usage[wk.id] = i;
-          const steps = taperF < 1 ? scaleReps(wk.steps, taperF) : wk.steps;
+          const steps = taperF < 1 && !test ? scaleReps(wk.steps, taperF) : wk.steps;
           const secs = sessSecs(steps, sp);
-          sessions.push({ date: days[s.di], sport: sp, role: "quality", name: wk.name, kind: wk.kind, libId: wk.id, steps, secs, key });
+          sessions.push({ date: days[s.di], sport: sp, role: "quality", name: wk.name, kind: wk.kind, libId: wk.id, steps, secs, key, test: !!test });
           budget -= secs;
         }
         if (raceIdx > 0 && sp !== "swim" && slots.some(s => s.di === raceIdx - 1)) {
@@ -384,7 +428,7 @@ function createPlanner(D) {
         });
         if (k === 0) left = budget;
         if (sp !== "swim" && left >= 900) {
-          const q = sessions.find(x => x.role === "quality");
+          const q = taperF < 1 ? null : sessions.find(x => x.role === "quality" && !x.test);   // no extra volume in taper / race weeks
           if (q) {
             const add = Math.min(2700, Math.round(left / 300) * 300);
             q.steps = [...q.steps, easyStep(sp, "Extra easy", add)]; q.secs += add; q.name += ` + ${add / 60}m Z2`; left -= add;
@@ -393,6 +437,21 @@ function createPlanner(D) {
           if (L && left >= 900) {
             const room = LONG_CAP_MIN[sp][kindNow] * 60 - L.secs, add = Math.max(0, Math.min(room, Math.round(left / 900) * 900));
             if (add) { L.steps = [easyStep(sp, L.steps[0].label, L.secs + add)]; L.secs += add; left -= add; }
+          }
+        }
+        if (sp === "run") {
+          // strides on the first easy run of the week; with no easy run, at the end of the long run (base / build)
+          const strides = byKind("run", "strides");
+          const e = sessions.find(x => x.role === "easy") || (ph.key !== "peak" ? sessions.find(x => x.role === "long") : null);
+          if (strides && e && raceIdx < 0 && !recoveryWeek && ["base", "build", "peak", "arebuild", "brebuild"].includes(ph.key)) {
+            e.steps = [...e.steps, ...strides.steps]; e.secs += sessSecs(strides.steps, sp); e.name += " + strides";
+          }
+          // peak weeks: the long run finishes at race pace
+          const L = sessions.find(x => x.role === "long");
+          if (L && ph.key === "peak") {
+            const fin = Math.min(900, Math.round(L.secs * 0.2 / 60) * 60), [lo, hi] = RACE_PACE[kindNow] || RACE_PACE.Olympic;
+            L.steps = [easyStep("run", "Long run", L.secs - fin), { role: "work", label: "Race pace finish", dur_s: fin, target: { type: "pace", lo, hi } }];
+            L.name = `Long run, last ${fin / 60} min at race pace`;
           }
         }
         out.push(...sessions);
@@ -449,6 +508,7 @@ function createPlanner(D) {
     const z = D.zones;
     if (t.type === "hr") { const l = sport === "bike" ? z.bike_lthr : z.run_lthr; return `${Math.round(t.lo * l)}–${Math.round(t.hi * l)} bpm`; }
     if (t.type === "power") return `${Math.round(t.lo * z.ftp)}–${Math.round(t.hi * z.ftp)} W`;
+    if (t.type === "pace" && sport === "swim") return z.swim_css ? `${fmtMin(z.swim_css / t.hi)}–${fmtMin(z.swim_css / t.lo)}/100m` : "";
     if (t.type === "pace") { const p = z.run_threshold_pace; return `${fmtMin(p / t.hi)}–${fmtMin(p / t.lo)}/km`; }
     return "";
   }
@@ -476,7 +536,7 @@ function createPlanner(D) {
   }
 
   return { createState: newState, newState, bundle, allRaces, aRaces, horizon, weekDates, syncWeeks, kindForWeek, phaseInfo, phaseOf,
-           fillPlan, fillCore, project, unlockRoleChanged, resetFrom, weekHours, weekLoad, generateSessions, buildExport, icuText, humanText, hardSecs, flatSteps,
+           fillPlan, fillCore, project, unlockRoleChanged, resetFrom, testWeeks, weekHours, weekLoad, generateSessions, buildExport, icuText, humanText, hardSecs, flatSteps,
            taperOf, recentAvg, fmtDur, lph,
            constants: { BASE_HARD, TSB_BAND, TAPERS, TS, best, LIB, DT, DEFAULT_TEMPLATE, QCAP_MIN, DAYS, SPORT_LABEL, KINDS, STRENGTH_H, M } };
 }

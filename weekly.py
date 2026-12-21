@@ -156,7 +156,7 @@ def run_planner(start, write_plan, prev_races=False, fresh_from=None):
 
 
 def zones_changed(data):
-    z = {k: data["zones"].get(k) for k in ("run_lthr", "bike_lthr", "max_hr", "ftp", "run_threshold_pace")}
+    z = {k: data["zones"].get(k) for k in ("run_lthr", "bike_lthr", "max_hr", "ftp", "run_threshold_pace", "swim_css")}
     return z, read_json(ZONES_PUSHED, None) != z
 
 

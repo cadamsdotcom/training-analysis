@@ -642,11 +642,18 @@ function renderZones() {
     tile("Max heart rate", `${z.max_hr} bpm`, "Highest sustained 30 s HR in recent runs"),
     tile("Run threshold HR", `${z.run_lthr} bpm`, "Best 20-min run efforts (mostly race run legs)"),
     tile("Bike threshold HR", `${z.bike_lthr} bpm`, `${z.bike_hr_artifact_rides} of ${z.bike_rides_checked} recent rides had implausible HR and were ignored`),
-    tile("FTP", `${z.ftp} W`, pk.ftp ? `${pk.ftp} W at your best block (${pk.week})` : ""),
+    tile("FTP", `${z.ftp} W`, `${z.ftp_source ? "From " + z.ftp_source.replace(/^estimated/, "an estimate") : ""}${pk.ftp ? `; ${pk.ftp} W at your best block (${pk.week})` : ""}`),
+    tile("Swim CSS", z.swim_css ? `${fmtMin(z.swim_css)}/100m` : "–", z.css_source || "No CSS test yet: the planner schedules one (400 m + 200 m)."),
     tile("Run threshold pace", pace(z.run_threshold_pace), pk.run_threshold_pace ? `${pace(pk.run_threshold_pace)} at your best block` : ""),
   );
   if (z.easy_run) tiles.append(tile("Easy (Z2) run", `${z.easy_run.hr_lo}–${z.easy_run.hr_hi} bpm`,
     `≈ ${pace(z.easy_run.pace_at_lo)} to ${pace(z.easy_run.pace_at_hi)} on flat ground now (fit to ${z.easy_run.n_runs} recent runs). Keep most easy runs in the lower half.`));
+  try {
+    const T = P.testWeeks(S), wk = (set) => [...set].map(i => S.plan.weeks[i].week);
+    const f = wk(T.ftp), c = wk(T.css);
+    if (f.length || c.length) tiles.append(tile("Next tests", `FTP ${f[0] ? f[0].slice(5) : "–"} · CSS ${c[0] ? c[0].slice(5) : "–"}`,
+      `FTP test: ${f.length ? "week of " + f.slice(0, 2).join(", then ") : "none planned"}. CSS test: ${c.length ? "week of " + c.slice(0, 2).join(", then ") : "none planned"}. Every 8 weeks; results update your zones automatically.`));
+  } catch (e) { /* planner not ready yet */ }
   const box = $("#z-tables");
   for (const t of Object.values(z.tables)) {
     const wrap = el("div"); wrap.append(el("h3", {}, t.title));
@@ -917,7 +924,7 @@ function renderCalendar() {
         chip.addEventListener("pointerleave", () => tip.style.display = "none");
         chip.addEventListener("blur", () => tip.style.display = "none");
         if (s.role === "quality" && s.key) chip.onclick = () => {
-          const alts = LIB.filter(x => x.sport === s.sport && x.kind === s.kind && x.est_s <= QCAP_MIN[s.sport] * 60);
+          const alts = LIB.filter(x => x.eligible !== false && x.sport === s.sport && x.kind === s.kind && x.est_s <= QCAP_MIN[s.sport] * 60);
           const next = alts[(alts.findIndex(x => x.id === s.libId) + 1) % alts.length];
           S.sessions.overrides[s.key] = next.id; markDirty();
           generated = P.generateSessions(S); renderCalendar();
@@ -1014,11 +1021,12 @@ function renderAll() { renderHistory(); renderDrivers(); renderPlan(); }
 $("#subtitle").textContent = `Garmin + Runalyze, ${D.weeks[0]} to ${D.data_end}. ${D.races.filter(r => r.kind !== "Short/training").length} races, ${D.features.reduce((a, f) => a + f.sessions, 0)} sessions.`;
 $("#footer").textContent = `Generated ${D.generated}. Planner load per hour: run ${M.run.a} + ${M.run.b} × hard fraction, bike ${M.bike.a} + ${M.bike.b} × hard fraction (fitted on ${M.run.n} runs and ${M.bike.n} rides), swim ${M.swim.a}, strength ${M.strength.a}.`;
 $("#from").value = iso(range.from); $("#to").value = iso(range.to);
-renderFindings(); renderZones(); renderBlocks(); renderRaces(); renderTapers();
+renderFindings(); renderBlocks(); renderRaces(); renderTapers();
 P.syncWeeks(S);
 if (!S.plan.weeks.some(w => P.weekHours(w) > 0)) P.fillPlan(S);
 renderHistory(); renderDrivers();
 refreshAll();
+renderZones();
 if (planSource === "file") setStatus(`Using the saved plan (${(D.saved_plan.saved || "").slice(0, 16).replace("T", " ")}).`);
 detectServer();
 let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { renderHistory(); renderPlan(); }, 150); });

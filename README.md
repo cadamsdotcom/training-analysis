@@ -59,6 +59,19 @@ automatically when the race calendar changed (a race added, removed, moved, or i
 changed; renames don't count), unlocking locked weeks whose role changed (e.g. a locked week that's now a
 race week). Locks are the only way to tell any refill to leave a week alone.
 
+**Sessions**: bike and swim quality sessions come from your Garmin workout library (e.g. a past coach's),
+optionally limited with `TRI_LIBRARY_SINCE` / `TRI_LIBRARY_SOURCE`. Run sessions are curated
+(`curated.py`): hill repeats and cruise intervals in base, cruise intervals in build, VO2 and race-pace work in
+peak, plus strides once a week. In peak weeks and the build-up to a B race, the Saturday run off the bike is
+at race pace, and peak long runs finish at race pace. With a CSS result, swim quality alternates weekly
+between library swims and CSS sets.
+
+**Tests**: an FTP test (20 min all-out; FTP = 95%) and a CSS test (400 m + 200 m; CSS = (t400 - t200) / 2)
+are scheduled when the last result is missing or 8+ weeks old, never in race, taper or recovery weeks.
+Garmin names the activity after the workout, so the next refresh finds it: FTP is taken from the test's
+20-min power (for 120 days) and CSS from its 400 m and 200 m laps. The weekly run then updates intervals.icu
+(Ride FTP, Swim threshold pace).
+
 **Weekly reassessment** (automatic): refills unlocked weeks from your actual fitness, keeps each A-race
 taper aimed at your race-morning form target, and updates zones in intervals.icu when your data moves them.
 **Proposals** (need your approval on the summary page or in the notification): a recovery week when HRV
@@ -70,7 +83,8 @@ did under 60% of it. Weeks you edit in the planner are locked so refills keep th
 Environment variables or `.env` (see `.env.example`): `TRI_GARMIN_EXPORT`, `TRI_RUNALYZE_EXPORT`,
 `TRI_DATA` (caches, `data.json`; default `./out`), `TRI_SITE` (served files; default `TRI_DATA`),
 `TRI_STATE` (plan, push history, race cache, proposals; default `./state`; the only folder worth
-backing up), `NTFY_URL` (notifications), `TRI_PUBLIC_URL` (links in notifications).
+backing up), `NTFY_URL` (notifications), `TRI_PUBLIC_URL` (links in notifications), `TRI_LIBRARY_SINCE`,
+`TRI_LIBRARY_SOURCE` (which library bike/swim sessions to use), `TRI_RUN_SESSIONS` (`curated` or `library`).
 
 ## Files
 
@@ -80,7 +94,8 @@ backing up), `NTFY_URL` (notifications), `TRI_PUBLIC_URL` (links in notification
 | `sync.py` | Pulls new Garmin activities, FIT files and daily metrics (Garmin Personal API, read-only) |
 | `races.py` | Fetches A/B/C races from intervals.icu; reads the distance from the name |
 | `main.py` | Rebuilds `data.json` and `report.html` from the exports plus synced data |
-| `load.py`, `analyze.py`, `zones.py`, `library.py` | Loading, analysis, zones, workout library |
+| `load.py`, `analyze.py`, `zones.py`, `library.py` | Loading, analysis, zones (incl. FTP / CSS from tests), workout library |
+| `curated.py` | Curated run sessions, CSS swim sets, FTP and CSS tests |
 | `planner.js` | Planner core (season, tapers, projection, sessions, export), shared by the page and `plan_cli.mjs` |
 | `plan_cli.mjs` | Runs the planner headless for the weekly job |
 | `report.py`, `template.html` | The interactive report |

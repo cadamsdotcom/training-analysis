@@ -17,18 +17,19 @@ import report  # noqa: E402
 import zones  # noqa: E402
 import library  # noqa: E402
 import config  # noqa: E402
+import curated  # noqa: E402
 
 
 def attach_streams(acts, streams, tolerance_min=10):
     """Link each run/ride to its Runalyze stream summary by start time."""
     import bisect
-    sport_of = {"Running": "run", "Cycling": "bike", "Indoor cycling": "bike"}
+    sport_of = {"Running": "run", "Cycling": "bike", "Indoor cycling": "bike", "Swimming": "swim"}
     recs = sorted(((dt.datetime.fromisoformat(r["start"]), sport_of[r["sport"]], r) for r in streams
                    if r.get("start") and r.get("sport") in sport_of), key=lambda t: t[0])
     times = [t for t, _, _ in recs]
     tol = dt.timedelta(minutes=tolerance_min)
     for a in acts:
-        if a["sport"] not in ("run", "bike"):
+        if a["sport"] not in ("run", "bike", "swim"):
             continue
         i = bisect.bisect_left(times, a["start"] - tol)
         while i < len(recs) and recs[i][0] <= a["start"] + tol:
@@ -84,6 +85,7 @@ def build(gdir, rdir, out, plan_path=None, races_path=None, site=None):
     attach_streams(acts, streams)
     for a in acts:
         a["zones3"] = zones.intensity_split(a["stream"], a["sport"], zs) if a.get("stream") and a["sport"] in ("run", "bike") else None
+    zones.apply_tests(zs, acts, acts[-1]["date"])   # FTP / CSS from test sessions, when you've done them
     power = [r for r in streams if r.get("p20")]
 
     first, last = acts[0]["date"], acts[-1]["date"]
@@ -148,7 +150,8 @@ def build(gdir, rdir, out, plan_path=None, races_path=None, site=None):
         if key not in thr_cache:
             thr_cache[key] = zones.estimate(streams, [a for a in acts if a["date"] <= d], preds, d)
         return thr_cache[key]
-    lib = library.load_library(gdir, thr_at, zs)
+    lib = library.mark_eligible(library.load_library(gdir, thr_at, zs), config.LIBRARY_SINCE,
+                                config.LIBRARY_SOURCE, config.RUN_SESSIONS) + curated.sessions(zs)
     today = last
     data = {
         "generated": dt.date.today().isoformat(),

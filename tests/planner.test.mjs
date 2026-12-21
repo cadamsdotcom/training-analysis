@@ -145,3 +145,79 @@ test("start fresh resets locks and swaps only from the date", () => {
   assert.equal(S.plan.weeks[5].locked, false);
   assert.deepEqual(Object.keys(S.sessions.overrides), [`${S.plan.weeks[0].week}|run|quality`]);
 });
+
+// ---- curated sessions, tests, strides, bricks (fixture library gains curated kinds)
+function curatedFixture(extraZones = {}) {
+  const D2 = fixture();
+  Object.assign(D2.zones, extraZones);
+  for (const w of D2.library) if (w.sport === "run") w.eligible = false;   // run sessions: curated only
+  const mk = (sport, kind, name, mins = 50) => ({ id: `curated-${kind}-${name}`, name, sport, kind, created: "2026-12-22", source: "curated", eligible: true,
+    est_s: mins * 60, hard_s: 20 * 60, steps: [{ role: "work", label: "Work", dur_s: mins * 60, target: { type: "pace", lo: 0.97, hi: 1.0 } }] });
+  D2.library.push(mk("run", "hills", "Hills"), mk("run", "threshold", "Cruise"), mk("run", "vo2", "VO2"),
+    mk("run", "race-olympic", "Race Oly"), mk("run", "race-70.3", "Race Half"), mk("run", "strides", "Strides", 6),
+    mk("run", "brick-olympic", "Brick Oly", 20), mk("run", "brick-70.3", "Brick Half", 25),
+    mk("swim", "css", "CSS set"), mk("swim", "test-css", "CSS test (400 + 200)", 40), mk("bike", "test-ftp", "FTP test (20 min)", 70));
+  return D2;
+}
+const weekOf = (S, sessions, i) => { const w = S.plan.weeks[i].week, e = new Date(new Date(w + "T00:00:00Z").getTime() + 7 * 864e5).toISOString().slice(0, 10);
+  return sessions.filter(s => s.date >= w && s.date < e); };
+
+test("run quality uses curated sessions only, by phase", () => {
+  const P2 = createPlanner(curatedFixture()), S = P2.newState(null, season, []);
+  P2.fillPlan(S);
+  const ss = P2.generateSessions(S);
+  const runQ = ss.filter(s => s.sport === "run" && s.role === "quality");
+  assert.ok(runQ.length > 5);
+  assert.ok(runQ.every(s => s.libId.startsWith("curated-")), "no library run sessions");
+  S.plan.weeks.forEach((w, i) => {
+    const key = P2.phaseInfo(S, i).key, q = weekOf(S, ss, i).find(s => s.sport === "run" && s.role === "quality");
+    if (q && key === "base") assert.ok(["hills", "threshold"].includes(q.kind), q.kind);
+    if (q && key === "peak") assert.ok(["vo2", "race-olympic", "race-70.3", "threshold"].includes(q.kind), q.kind);
+  });
+});
+
+test("tests: within 2 weeks when due, 8+ weeks apart, never in race/taper/recovery weeks", () => {
+  const P2 = createPlanner(curatedFixture()), S = P2.newState(null, season, []);
+  P2.fillPlan(S);
+  const T = P2.testWeeks(S);
+  for (const kind of ["ftp", "css"]) {
+    const idx = [...T[kind]];
+    assert.ok(idx[0] <= 2, `${kind} first test in the first weeks (got week ${idx[0]})`);
+    for (let k = 1; k < idx.length; k++) assert.ok(idx[k] - idx[k - 1] >= 8, `${kind} tests 8+ weeks apart`);
+    for (const i of idx) assert.ok(["base", "build", "peak", "arebuild", "brebuild"].includes(P2.phaseInfo(S, i).key));
+  }
+  const ss = P2.generateSessions(S);
+  assert.ok(ss.some(s => s.name === "FTP test (20 min)"));
+  assert.ok(ss.some(s => s.name === "CSS test (400 + 200)"));
+  // a recent result pushes the next test 8 weeks out
+  const P3 = createPlanner(curatedFixture({ ftp_test_date: "2027-01-01" })), S3 = P3.newState(null, season, []);
+  P3.fillPlan(S3);
+  assert.ok(S3.plan.weeks[[...P3.testWeeks(S3).ftp][0]].week >= "2027-02-26");
+});
+
+test("CSS sets alternate with coach swims once there's a CSS; coach only before", () => {
+  for (const css of [null, 105]) {
+    const P2 = createPlanner(curatedFixture({ swim_css: css })), S = P2.newState(null, season, []);
+    P2.fillPlan(S);
+    const sets = P2.generateSessions(S).filter(s => s.sport === "swim" && s.role === "quality" && s.kind === "css");
+    if (css) assert.ok(sets.length >= 5, "CSS sets every other week"); else assert.equal(sets.length, 0);
+  }
+});
+
+test("race-pace brick in peak and B-race build-up weeks; peak long run finishes at race pace; strides", () => {
+  const P2 = createPlanner(curatedFixture()), S = P2.newState(null, season, []);
+  P2.fillPlan(S);
+  const ss = P2.generateSessions(S);
+  S.plan.weeks.forEach((w, i) => {
+    const key = P2.phaseInfo(S, i).key, wk = weekOf(S, ss, i), brick = wk.find(s => s.role === "brick");
+    if (!brick) return;
+    const raceBrick = /^brick-/.test(brick.kind || "");
+    if (key === "peak") assert.ok(raceBrick, `peak week ${w.week} has a race-pace brick`);
+    if (["base"].includes(key) && !raceBrick) assert.match(brick.name, /^Run off the bike/);
+  });
+  const bWeek = S.plan.weeks.findIndex(w => w.week === mondayOf("2027-03-07"));
+  const before = weekOf(S, ss, bWeek - 2).find(s => s.role === "brick");
+  assert.equal(before.kind, "brick-70.3", "two weeks before the 70.3 B race: 70.3-pace brick");
+  assert.ok(ss.some(s => s.role === "long" && /race pace/.test(s.name)));
+  assert.ok(ss.filter(s => / \+ strides$/.test(s.name)).length >= 5);
+});

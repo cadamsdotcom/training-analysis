@@ -11,7 +11,8 @@ Usage
   Workouts in intervals.icu are output only: inside the window, hand edits are replaced and hand deletions
   recreated. To change a session, change the plan (swap it, or edit and lock the week).
   python3 -I push.py --zones out/data.json     compare intervals.icu thresholds with the data-derived ones
-  python3 -I push.py --zones out/data.json --send   update them (Run: LTHR, max HR, threshold pace; Ride: LTHR, max HR, FTP)
+  python3 -I push.py --zones out/data.json --send   update them (Run: LTHR, max HR, threshold pace; Ride: LTHR, max HR, FTP;
+                                                    Swim: threshold pace from your CSS test)
 
 Auth: set INTERVALS_API_KEY (intervals.icu → Settings → Developer Settings). The key is read from the
 environment only; it is never printed or written to disk.
@@ -204,15 +205,25 @@ def sync_zones(data_path, send):
                 "threshold_pace": round(1000 / z["run_threshold_pace"], 3) if z.get("run_threshold_pace") else None},
         "Ride": {"lthr": z["bike_lthr"], "max_hr": z["max_hr"], "ftp": z["ftp"]},
     }
-    current = {}
-    for sport in want:
-        s = api("GET", f"/sport-settings/{sport}")
-        current[sport] = s
+    if z.get("swim_css"):   # from a CSS test: swim threshold pace in m/s
+        want["Swim"] = {"threshold_pace": round(100 / z["swim_css"], 3)}
+    for sport in list(want):
+        try:
+            s = api("GET", f"/sport-settings/{sport}")
+        except SystemExit as e:
+            print(f"{sport}: no sport settings in intervals.icu ({e}); skipped")
+            want.pop(sport)
+            continue
         print(f"{sport}:")
         for k, v in want[sport].items():
             cur = s.get(k)
             note = ""
-            if k == "threshold_pace":
+            if k == "threshold_pace" and sport == "Swim":
+                note = f"  (m/s; {100 / v // 60:.0f}:{100 / v % 60:02.0f}/100m)" if v else ""
+                if cur and cur > 5:
+                    note += "  ! current value doesn't look like m/s; not changing it"
+                    want[sport][k] = None
+            elif k == "threshold_pace":
                 note = f"  (m/s; {1000 / v // 60:.0f}:{1000 / v % 60:02.0f}/km)" if v else ""
                 if cur and cur > 20:
                     note += "  ! current value doesn't look like m/s; not changing it"
