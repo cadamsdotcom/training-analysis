@@ -1,0 +1,1008 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Triathlon fitness review &amp; 2027 planner</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface-1: #ffffff;
+  --text-primary: #191919; --text-secondary: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+  --swim: #257de0; --bike: #f47230; --run: #00b894; --strength: #f2a600; --other: #9a9a9a;
+  --s1: #257de0; --s2: #f47230;
+  --div-pos: #257de0; --div-neg: #ec4647; --band: rgba(37,125,224,0.08); --band-low: rgba(236,70,71,0.07);
+  --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d; --good-text: #006c10;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --swim: #338ced; --bike: #e76624; --run: #00a888; --strength: #d28e05; --other: #7a7a7a;
+    --s1: #338ced; --s2: #e76624; --div-pos: #338ced; --div-neg: #eb6263;
+    --band: rgba(51,140,237,0.13); --band-low: rgba(235,98,99,0.11); --good-text: #53c556;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+  --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+  --swim: #338ced; --bike: #e76624; --run: #00a888; --strength: #d28e05; --other: #7a7a7a;
+  --s1: #338ced; --s2: #e76624; --div-pos: #338ced; --div-neg: #eb6263;
+  --band: rgba(51,140,237,0.13); --band-low: rgba(235,98,99,0.11); --good-text: #53c556;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { background: var(--page); color: var(--text-primary); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; min-height: 100vh; }
+main { max-width: 1180px; margin: 0 auto; padding: 24px 20px 80px; }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+h1 { font-size: 24px; margin: 0; }
+h2 { font-size: 18px; margin: 0 0 4px; }
+.sub { color: var(--text-secondary); margin: 0 0 12px; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; margin: 16px 0; }
+.filters { position: sticky; top: 0; z-index: 5; background: var(--page); padding: 10px 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
+button, select, input { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--axis); border-radius: 6px; padding: 4px 10px; }
+button { cursor: pointer; }
+button[aria-pressed="true"] { font-weight: 700; border-color: var(--text-primary); }
+button.primary { background: var(--text-primary); color: var(--surface-1); border-color: var(--text-primary); }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0 6px; color: var(--text-secondary); font-size: 13px; }
+.legend button { border: none; background: none; padding: 2px 0; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 6px; }
+.legend button[aria-pressed="false"] { opacity: 0.4; }
+.key-line { width: 16px; height: 0; border-top: 2px solid; display: inline-block; }
+.key-rect { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border); box-shadow: 0 4px 14px rgba(0,0,0,0.15); border-radius: 8px; padding: 8px 10px; font-size: 12px; min-width: 150px; display: none; z-index: 4; }
+.tip .hd { color: var(--text-secondary); margin-bottom: 4px; }
+.tip .row { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.tip .row b { font-variant-numeric: tabular-nums; min-width: 44px; }
+.tip .row span.l { color: var(--text-secondary); }
+.tip .note { margin-top: 4px; font-weight: 600; }
+.axis text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.findings li, .findings p { margin: 6px 0; }
+.findings > p { margin: 10px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 5px 8px; border-bottom: 1px solid var(--grid); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+th:first-child, td:first-child, td.t, th.t { text-align: left; }
+th { color: var(--text-secondary); font-weight: 600; cursor: default; }
+th.sortable { cursor: pointer; }
+.scroll { overflow-x: auto; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.tile { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; }
+.tile .k { color: var(--text-secondary); font-size: 12px; }
+.tile .v { font-size: 24px; font-weight: 650; }
+.tile .d { font-size: 12px; color: var(--text-secondary); }
+.status { display: inline-flex; gap: 4px; align-items: center; font-weight: 600; }
+.up { color: var(--good-text); }
+.plan-table input { width: 64px; text-align: right; padding: 2px 6px; }
+.plan-table td.phase { text-align: left; color: var(--text-secondary); }
+.ztables { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px 20px; margin-top: 14px; }
+.ztables td, .ztables th { white-space: normal; }
+.ztables h3 { font-size: 14px; margin: 0 0 4px; }
+.drv { display: grid; grid-template-columns: 240px 1fr 56px; gap: 4px 10px; align-items: center; }
+.drv .bar { position: relative; height: 14px; }
+.drv .bar::before { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; border-left: 1px solid var(--axis); }
+.drv .bar i { position: absolute; top: 2px; height: 10px; border-radius: 3px; }
+.drv .r { text-align: right; font-variant-numeric: tabular-nums; }
+.muted { color: var(--text-secondary); font-size: 12.5px; }
+.row-flex { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+details summary { cursor: pointer; color: var(--text-secondary); }
+.banner { border: 1px solid var(--serious); border-left-width: 4px; border-radius: 8px; padding: 8px 12px; margin: 8px 0; white-space: pre-line; }
+.banner.info { border-color: var(--axis); }
+.whatif td { font-style: italic; }
+.cal td { vertical-align: top; text-align: left; white-space: normal; min-width: 118px; padding: 4px; }
+.cal th { text-align: left; }
+.cal td.wk { min-width: 96px; color: var(--text-secondary); font-size: 12px; }
+.chip { display: block; border: 1px solid var(--border); border-left: 3px solid var(--other); border-radius: 5px; padding: 2px 6px; margin: 2px 0; font-size: 11.5px; line-height: 1.3; background: var(--surface-1); color: var(--text-primary); text-align: left; width: 100%; cursor: default; }
+.chip.q { font-weight: 600; cursor: pointer; }
+.chip.race { border-left-width: 6px; font-weight: 700; }
+.chip .d { color: var(--text-secondary); font-weight: 400; }
+#t-template select { padding: 1px 4px; font-size: 12px; }
+#cal-tip { position: fixed; max-width: 360px; white-space: pre-wrap; font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; }
+@media (forced-colors: active) { .key-rect { forced-color-adjust: none; } }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<main>
+  <header>
+    <div>
+      <h1>When you were fittest, and how to get back there</h1>
+      <p class="sub" id="subtitle"></p>
+    </div>
+    <button id="theme" title="Toggle light / dark">Theme</button>
+  </header>
+
+  <div class="filters" role="toolbar" aria-label="Date range for history charts">
+    <span class="muted">History range:</span>
+    <button data-range="all" aria-pressed="true">All</button>
+    <button data-range="24">Last 24 months</button>
+    <button data-range="12">Last 12 months</button>
+    <button data-range="6">Last 6 months</button>
+    <span class="muted">from</span><input type="date" id="from"><span class="muted">to</span><input type="date" id="to">
+  </div>
+
+  <section class="card findings" id="findings">
+    <h2>What the data says</h2>
+  </section>
+
+  <section class="card" id="zones">
+    <h2>Your training zones (from the data)</h2>
+    <p class="sub" id="zones-sub"></p>
+    <div class="tiles" id="z-tiles"></div>
+    <div class="ztables" id="z-tables"></div>
+    <details style="margin-top:10px"><summary>How these were estimated</summary>
+      <ul class="muted" id="z-method"></ul>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2>Fitness over time</h2>
+    <p class="sub">Composite index = average of the available markers, each scaled to standard deviations from your 5-year mean (higher is fitter; swim pace is inverted). Shaded: the 12-week blocks before each detected peak (blue) and low point (red). Race weeks are listed in the tooltip.</p>
+    <div class="chart" id="c-fitness"></div>
+  </section>
+
+  <section class="card">
+    <h2>Raw fitness markers</h2>
+    <p class="sub">Each marker on its own scale. Bike = mean of your two best 20-min powers in the trailing 6 weeks (Runalyze streams). Run efficiency = metres per minute per heartbeat on steady 20–100 min runs (trailing 6 weeks). Swim = faster-quartile pool pace for 1 km+ sessions (trailing 8 weeks).</p>
+    <div class="row-flex">
+      <select id="marker-select" aria-label="Marker"></select>
+    </div>
+    <div class="chart" id="c-marker"></div>
+  </section>
+
+  <section class="card">
+    <h2>Training load: fitness (CTL) and fatigue (ATL)</h2>
+    <p class="sub">From Garmin training load per activity (42-day and 7-day exponentially weighted averages). Sessions that exist only in Runalyze use an estimated load.</p>
+    <div class="chart" id="c-load"></div>
+    <h2 style="margin-top:14px">Form (TSB = CTL − ATL)</h2>
+    <div class="chart" id="c-tsb"></div>
+  </section>
+
+  <section class="card">
+    <h2>Weekly hours by sport</h2>
+    <div class="chart" id="c-hours"></div>
+  </section>
+
+  <section class="card">
+    <h2>What came before each peak</h2>
+    <p class="sub">12-week blocks ending at each detected peak, compared with the average of all 12-week windows ("typical") and the blocks before your least-fit points.</p>
+    <div class="scroll"><table id="t-blocks"></table></div>
+  </section>
+
+  <section class="card">
+    <h2>Races</h2>
+    <p class="sub">Leg data from Garmin multisport files, plus races recorded as separate swim → bike → run activities on the same day. Courses, swim lengths and conditions differ year to year, so compare legs at the same venue rather than total times. CTL/TSB are on race morning; "12-wk h" is average weekly hours in the 12 weeks before.</p>
+    <div class="row-flex"><select id="race-kind" aria-label="Race type"><option value="">All race types</option></select></div>
+    <div class="scroll"><table id="t-races"></table></div>
+  </section>
+
+  <section class="card">
+    <h2>Which training traits moved with fitness</h2>
+    <p class="sub">Rank correlation (Spearman r) between each 12-week trait and the change in composite index over the same 12 weeks. Blue = more of it went with fitness rising.</p>
+    <div class="drv" id="drivers"></div>
+  </section>
+
+  <section class="card" id="tapers">
+    <h2>How you responded to past tapers</h2>
+    <p class="sub">Each race scored against your fitness at the time, not finish time: run pace relative to Garmin's prediction the day before (lower is better) and run HR relative to threshold (being able to lift HR is a sign of freshness). Week loads are relative to your average for weeks 5–3 before the race; "hard days" = days over 150 load in the final 10. Races with a changed format (cancelled swim, longer run) are shown but not scored.</p>
+    <div class="findings" id="taper-summary"></div>
+    <div class="scroll"><table id="t-tapers"></table></div>
+  </section>
+
+  <section class="card" id="planner">
+    <h2>Season planner</h2>
+    <p class="sub">Races come from your intervals.icu calendar: add them there as A, B or C race events with the distance in the name (sprint · standard/olympic · 70.3 · ironman/im). The plan builds to each A race in turn, with mini-tapers for B and C races. Load = hours × your own load per hour, which rises with the share of run and bike time above Z2 ("Hard %"). Weeks you edit are locked (🔒) so later refills keep them.</p>
+    <div class="banner" id="p-race-banner" hidden></div>
+    <div class="scroll"><table id="t-races"></table></div>
+    <div class="row-flex" id="p-whatif"></div>
+    <div class="row-flex">
+      <label>Taper <select id="p-style"><option value="personal">Your pattern (data-based target, untested shape)</option><option value="standard">Textbook (by distance)</option></select></label>
+    </div>
+    <p class="muted" id="p-style-note"></p>
+    <div class="row-flex">
+      <button class="primary" id="p-fill">Generate plan</button>
+      <button id="p-reset">Clear plan</button>
+      <button id="p-csv">Export CSV</button>
+      <button id="p-save">Save plan</button>
+      <button id="p-load">Load plan file</button>
+      <input type="file" id="p-load-file" accept=".json,application/json" hidden>
+      <span class="muted" id="p-file-status"></span>
+    </div>
+    <div class="tiles" id="p-tiles"></div>
+    <h2 style="margin-top:16px">Projected CTL and ATL</h2>
+    <div class="chart" id="c-plan"></div>
+    <h2 style="margin-top:14px">Projected form (TSB)</h2>
+    <div class="chart" id="c-plan-tsb"></div>
+    <details style="margin-top:12px" open>
+      <summary>Weekly plan (editable)</summary>
+      <div class="scroll"><table class="plan-table" id="t-plan"></table></div>
+    </details>
+  </section>
+  <section class="card" id="sessions">
+    <h2>Week-by-week sessions</h2>
+    <p class="sub">Turns each planner week into sessions on your weekly template. Quality sessions come from your past coach's workouts (re-scaled to your current zones and rotated through the block); easy, long and run-off-the-bike sessions are generated to fill the week's hours. Click a quality session to swap it for another of the same type. Export, then push to intervals.icu with <code>push.py</code>, which forwards to Garmin Connect and Wahoo.</p>
+    <details><summary>Weekly template (editable)</summary>
+      <div class="scroll"><table id="t-template"></table></div>
+      <p class="muted" id="template-note"></p>
+    </details>
+    <div class="row-flex">
+      <button class="primary" id="s-gen">Generate sessions from plan</button>
+      <button id="s-export">Export for intervals.icu</button>
+      <span class="muted" id="s-status"></span>
+    </div>
+    <div class="scroll"><table class="cal" id="t-cal"></table></div>
+    <div class="tip" id="cal-tip"></div>
+  </section>
+
+  <p class="muted" id="footer"></p>
+</main>
+</div>
+<script id="data" type="application/json">/*__DATA__*/{}</script>
+<script>/*__PLANNER__*/</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+const $ = (s) => document.querySelector(s);
+const SVGNS = "http://www.w3.org/2000/svg";
+const DAY = 86400000;
+const toD = (s) => new Date(s + "T00:00:00Z");
+const iso = (d) => d.toISOString().slice(0, 10);
+const css = (v) => getComputedStyle($(".viz-root")).getPropertyValue(v).trim();
+const SPORT_LABEL = { swim: "Swim", bike: "Bike", run: "Run", strength: "Strength", other: "Other" };
+const fmtMin = (s) => s == null ? "–" : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+const fmtN = (v, dp = 1) => v == null || Number.isNaN(v) ? "–" : Number(v).toFixed(dp);
+function el(tag, attrs = {}, text) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text != null) e.textContent = text;
+  return e;
+}
+function sv(tag, attrs = {}) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  return e;
+}
+
+// ------------------------------------------------------------------ theme
+$("#theme").onclick = () => {
+  const cur = document.documentElement.dataset.theme ||
+    (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  document.documentElement.dataset.theme = cur === "dark" ? "light" : "dark";
+  renderAll();
+};
+
+// ------------------------------------------------------------------ date filter
+const allStart = toD(D.weeks[0]), allEnd = toD(D.data_end);
+const range = { from: allStart, to: allEnd };
+function setRange(months) {
+  range.to = allEnd;
+  range.from = months === "all" ? allStart : new Date(Math.max(allStart, allEnd - months * 30.44 * DAY));
+  $("#from").value = iso(range.from); $("#to").value = iso(range.to);
+  document.querySelectorAll("[data-range]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.range === String(months))));
+  renderHistory();
+}
+document.querySelectorAll("[data-range]").forEach(b => b.onclick = () => setRange(b.dataset.range === "all" ? "all" : +b.dataset.range));
+for (const id of ["#from", "#to"]) $(id).onchange = () => {
+  if ($("#from").value) range.from = toD($("#from").value);
+  if ($("#to").value) range.to = toD($("#to").value);
+  document.querySelectorAll("[data-range]").forEach(b => b.setAttribute("aria-pressed", "false"));
+  renderHistory();
+};
+
+// ------------------------------------------------------------------ scales
+function niceTicks(lo, hi, n = 5) {
+  const span = hi - lo || 1, step0 = span / n, mag = 10 ** Math.floor(Math.log10(step0));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= step0);
+  const t = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) t.push(+v.toFixed(10));
+  return t;
+}
+function timeTicks(a, b, width) {
+  const spanDays = (b - a) / DAY, out = [];
+  const months = spanDays > 900 ? 6 : spanDays > 400 ? 3 : spanDays > 150 ? 1 : 0;
+  if (months) {
+    const d = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + 1, 1));
+    while (d <= b) {
+      if (d.getUTCMonth() % months === 0) out.push(new Date(d));
+      d.setUTCMonth(d.getUTCMonth() + 1);
+    }
+  } else {
+    const d = new Date(a); while (d <= b) { out.push(new Date(d)); d.setTime(d.getTime() + 14 * DAY); }
+  }
+  const maxN = Math.max(2, Math.floor(width / 70));
+  const stride = Math.ceil(out.length / maxN);
+  return out.filter((_, i) => i % stride === 0);
+}
+const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const fmtTick = (d, spanDays) => spanDays > 150 ? `${MON[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}` : `${d.getUTCDate()} ${MON[d.getUTCMonth()]}`;
+const fmtDate = (d) => `${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+
+// ------------------------------------------------------------------ generic time chart (lines or stacked bars)
+const hidden = {}; // chartId -> Set(label)
+function timeChart(host, opt) {
+  host.replaceChildren();
+  const id = host.id; hidden[id] ||= new Set(opt.hiddenByDefault || []);
+  const H = opt.height || 240, W = Math.max(320, host.clientWidth);
+  const m = { l: 46, r: 14, t: 10, b: 24 };
+  const dates = opt.dates, n = dates.length;
+  if (!n) { host.append(el("p", { class: "muted" }, "No data in this range.")); return; }
+  const series = opt.series;
+  // legend
+  if (series.length > 1 && !opt.noLegend) {
+    const lg = el("div", { class: "legend" });
+    for (const s of series) {
+      const b = el("button", { "aria-pressed": String(!hidden[id].has(s.label)) });
+      const key = opt.bars ? el("span", { class: "key-rect" }) : el("span", { class: "key-line" });
+      if (opt.bars) key.style.background = s.color; else { key.style.borderColor = s.color; if (s.dash) key.style.borderTopStyle = "dashed"; key.style.borderTopWidth = Math.max(2, s.width || 2) + "px"; }
+      b.append(key, document.createTextNode(s.label));
+      b.onclick = () => { hidden[id].has(s.label) ? hidden[id].delete(s.label) : hidden[id].add(s.label); timeChart(host, opt); };
+      lg.append(b);
+    }
+    host.append(lg);
+  }
+  const vis = series.filter(s => !hidden[id].has(s.label));
+  const t0 = dates[0].getTime(), t1 = dates[n - 1].getTime() + (opt.bars ? 7 * DAY : 0);
+  const X = (d) => m.l + (W - m.l - m.r) * ((d.getTime() - t0) / Math.max(1, t1 - t0));
+  let lo = Infinity, hi = -Infinity;
+  if (opt.bars) {
+    lo = 0;
+    for (let i = 0; i < n; i++) hi = Math.max(hi, vis.reduce((a, s) => a + (s.values[i] || 0), 0));
+  } else {
+    for (const s of vis) for (const v of s.values) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  }
+  for (const r of opt.refs || []) { lo = Math.min(lo, r.y); hi = Math.max(hi, r.y); }
+  if (opt.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+  if (!isFinite(lo)) { lo = 0; hi = 1; }
+  const pad = (hi - lo) * 0.06 || 1; if (!opt.bars) lo -= pad; hi += pad;
+  if (opt.invert) [lo, hi] = [hi, lo];
+  const Y = (v) => m.t + (H - m.t - m.b) * (1 - (v - lo) / (hi - lo));
+  const svg = sv("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": opt.aria || "" });
+  // bands
+  for (const b of opt.bands || []) {
+    const a = Math.max(t0, b.a.getTime()), z = Math.min(t1, b.b.getTime());
+    if (z <= a) continue;
+    svg.append(sv("rect", { x: X(new Date(a)), y: m.t, width: X(new Date(z)) - X(new Date(a)), height: H - m.t - m.b, fill: b.fill }));
+  }
+  // grid + y axis
+  const g = sv("g", { class: "axis" });
+  const yt = niceTicks(Math.min(lo, hi), Math.max(lo, hi), H > 180 ? 5 : 3);
+  for (const v of yt) {
+    g.append(sv("line", { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: v === 0 && opt.zero ? css("--axis") : css("--grid"), "stroke-width": 1 }));
+    const t = sv("text", { x: m.l - 6, y: Y(v) + 4, "text-anchor": "end" }); t.textContent = (opt.yFmt || ((x) => x))(v); g.append(t);
+  }
+  const spanDays = (t1 - t0) / DAY;
+  for (const d of timeTicks(dates[0], new Date(t1), W)) {
+    const t = sv("text", { x: X(d), y: H - 6, "text-anchor": "middle" }); t.textContent = fmtTick(d, spanDays); g.append(t);
+  }
+  g.append(sv("line", { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, stroke: css("--axis") }));
+  svg.append(g);
+  // refs
+  for (const r of opt.refs || []) {
+    svg.append(sv("line", { x1: m.l, x2: W - m.r, y1: Y(r.y), y2: Y(r.y), stroke: css("--text-secondary"), "stroke-dasharray": "4 4", "stroke-width": 1 }));
+    const t = sv("text", { x: W - m.r, y: Y(r.y) - 4, "text-anchor": "end", fill: css("--text-secondary"), "font-size": 11 }); t.textContent = r.label; svg.append(t);
+  }
+  // marks
+  if (opt.bars) {
+    const step = (W - m.l - m.r) / n, bw = Math.max(1, step - (step > 4 ? 2 : 1));
+    for (let i = 0; i < n; i++) {
+      let acc = 0;
+      for (const s of vis) {
+        const v = s.values[i] || 0; if (!v) continue;
+        const y0 = Y(acc), y1 = Y(acc + v);
+        svg.append(sv("rect", { x: X(dates[i]) + (step - bw) / 2, y: y1, width: bw, height: Math.max(0, y0 - y1 - (step > 4 ? 1 : 0)), fill: s.color }));
+        acc += v;
+      }
+    }
+  } else {
+    for (const s of vis) {
+      let d = "", pen = false;
+      s.values.forEach((v, i) => {
+        if (v == null) { pen = false; return; }
+        d += `${pen ? "L" : "M"}${X(dates[i]).toFixed(1)},${Y(v).toFixed(1)}`; pen = true;
+      });
+      svg.append(sv("path", { d, fill: "none", stroke: s.color, "stroke-width": s.width || 2, "stroke-dasharray": s.dash || "", "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    }
+  }
+  // markers (races) as small ticks along the top
+  for (const mk of opt.markers || []) {
+    if (mk.d < dates[0] || mk.d.getTime() > t1) continue;
+    const x = X(mk.d);
+    svg.append(sv("path", { d: `M${x - 4},${m.t - 8}L${x + 4},${m.t - 8}L${x},${m.t - 1}Z`, fill: css("--text-secondary") }));
+  }
+  // hover layer
+  const cross = sv("line", { y1: m.t, y2: H - m.b, stroke: css("--text-secondary"), "stroke-width": 1, visibility: "hidden" });
+  svg.append(cross);
+  const hit = sv("rect", { x: m.l, y: 0, width: W - m.l - m.r, height: H, fill: "transparent", tabindex: 0 });
+  svg.append(hit);
+  host.append(svg);
+  const tip = el("div", { class: "tip" }); host.append(tip);
+  function show(i) {
+    const x = opt.bars ? X(dates[i]) + (W - m.l - m.r) / n / 2 : X(dates[i]);
+    cross.setAttribute("x1", x); cross.setAttribute("x2", x); cross.setAttribute("visibility", "visible");
+    tip.replaceChildren(el("div", { class: "hd" }, (opt.bars ? "Week of " : "") + fmtDate(dates[i])));
+    let total = 0;
+    for (const s of vis) {
+      const v = s.values[i]; total += v || 0;
+      const row = el("div", { class: "row" });
+      const key = el("span", { class: "key-line" }); key.style.borderColor = s.color; if (s.dash) key.style.borderTopStyle = "dashed";
+      row.append(key, el("b", {}, v == null ? "–" : (s.fmt || opt.tipFmt || ((x) => fmtN(x)))(v)), el("span", { class: "l" }, s.label));
+      tip.append(row);
+    }
+    if (opt.bars) tip.append(el("div", { class: "row" }, `Total ${fmtN(total)} h`));
+    for (const note of (opt.notes ? opt.notes(i) : [])) tip.append(el("div", { class: "note" }, note));
+    tip.style.display = "block";
+    const svgW = svg.clientWidth || W, scale = svgW / W;
+    const px = x * scale, tw = tip.offsetWidth;
+    tip.style.left = (px + 12 + tw > svgW ? px - tw - 12 : px + 12) + "px";
+    tip.style.top = (svg.offsetTop + 8) + "px";
+  }
+  function idxAt(clientX) {
+    const r = svg.getBoundingClientRect(), x = (clientX - r.left) * (W / r.width);
+    const t = t0 + (x - m.l) / (W - m.l - m.r) * (t1 - t0);
+    let lo_ = 0, hi_ = n - 1;
+    while (lo_ < hi_) { const mid = (lo_ + hi_) >> 1; if (dates[mid].getTime() < t) lo_ = mid + 1; else hi_ = mid; }
+    if (opt.bars) return Math.max(0, dates[lo_].getTime() > t ? lo_ - 1 : lo_);
+    if (lo_ > 0 && Math.abs(dates[lo_ - 1] - t) < Math.abs(dates[lo_] - t)) lo_--;
+    return lo_;
+  }
+  let cur = n - 1;
+  hit.addEventListener("pointermove", (e) => { cur = idxAt(e.clientX); show(cur); });
+  hit.addEventListener("pointerleave", () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); });
+  hit.addEventListener("focus", () => show(cur));
+  hit.addEventListener("blur", () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); });
+  hit.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft") { cur = Math.max(0, cur - 1); show(cur); e.preventDefault(); }
+    if (e.key === "ArrowRight") { cur = Math.min(n - 1, cur + 1); show(cur); e.preventDefault(); }
+  });
+}
+
+// ------------------------------------------------------------------ history data helpers
+const weeks = D.weeks.map(toD);
+function weekSlice() {
+  const idx = []; weeks.forEach((w, i) => { if (w >= new Date(range.from - 6 * DAY) && w <= range.to) idx.push(i); });
+  return idx;
+}
+const raceByWeek = {};
+for (const r of D.races) {
+  if (r.kind === "Short/training") continue;
+  const d = toD(r.date), mon = new Date(d - ((d.getUTCDay() + 6) % 7) * DAY);
+  (raceByWeek[iso(mon)] ||= []).push(`${r.venue} ${r.kind} (${r.date})`);
+}
+const raceMarkers = D.races.filter(r => r.kind !== "Short/training").map(r => ({ d: toD(r.date), label: r.venue }));
+function blockBands() {
+  const out = [];
+  for (const p of D.peaks) { const e = toD(p.week); out.push({ a: new Date(e - 12 * 7 * DAY), b: new Date(e.getTime() + 7 * DAY), fill: css("--band") }); }
+  for (const p of D.lows) { const e = toD(p.week); out.push({ a: new Date(e - 12 * 7 * DAY), b: new Date(e.getTime() + 7 * DAY), fill: css("--band-low") }); }
+  return out;
+}
+const COMP_STYLE = {
+  run_vo2: { color: "--run", label: "Run VO2max" },
+  run_ef: { color: "--run", label: "Run efficiency", dash: "5 4" },
+  bike_p20: { color: "--bike", label: "Bike 20-min power" },
+  swim_pace: { color: "--swim", label: "Swim pace" },
+};
+
+function renderFitness() {
+  const idx = weekSlice(), dates = idx.map(i => weeks[i]);
+  const comps = D.component_meta.map(c => ({
+    label: COMP_STYLE[c.key].label, color: css(COMP_STYLE[c.key].color), dash: COMP_STYLE[c.key].dash, width: 1.5,
+    values: idx.map(i => D.components[i].z[c.key] ?? null), fmt: (v) => (v >= 0 ? "+" : "") + v.toFixed(2),
+  }));
+  timeChart($("#c-fitness"), {
+    dates, height: 300, zero: true, bands: blockBands(), markers: raceMarkers,
+    series: [{ label: "Composite index", color: css("--text-primary"), width: 2.5, values: idx.map(i => D.components[i].index), fmt: (v) => (v >= 0 ? "+" : "") + v.toFixed(2) }, ...comps],
+    yFmt: (v) => (v > 0 ? "+" : "") + v, notes: (k) => raceByWeek[D.weeks[idx[k]]] || [],
+    aria: "Composite fitness index by week",
+  });
+}
+
+const MARKERS = [
+  { key: "run_vo2", label: "Run VO2max (Garmin, ml/kg/min)", color: "--run", fmt: (v) => fmtN(v, 0) },
+  { key: "run_ef", label: "Run efficiency (m/min per bpm)", color: "--run", fmt: (v) => fmtN(v, 3) },
+  { key: "bike_p20", label: "Bike best 20-min power (W)", color: "--bike", fmt: (v) => fmtN(v, 0) },
+  { key: "bike_vo2", label: "Bike VO2max (Garmin, 2024+)", color: "--bike", fmt: (v) => fmtN(v, 0) },
+  { key: "swim_pace", label: "Pool swim pace (per 100 m, lower is faster)", color: "--swim", fmt: fmtMin, invert: true },
+  { key: "ows_pace", label: "Open-water swim pace (per 100 m, GPS)", color: "--swim", fmt: fmtMin, invert: true },
+];
+const ms = $("#marker-select");
+MARKERS.forEach((mk, i) => ms.append(el("option", { value: i }, mk.label)));
+ms.onchange = () => renderMarker();
+function renderMarker() {
+  const mk = MARKERS[+ms.value], idx = weekSlice();
+  timeChart($("#c-marker"), {
+    dates: idx.map(i => weeks[i]), height: 220, invert: mk.invert, bands: blockBands(), markers: raceMarkers,
+    series: [{ label: mk.label, color: css(mk.color), values: idx.map(i => D.components[i][mk.key]), fmt: mk.fmt }],
+    yFmt: mk.fmt, notes: (k) => raceByWeek[D.weeks[idx[k]]] || [],
+  });
+}
+
+function renderLoad() {
+  const days = D.daily.days, idx = [];
+  days.forEach((d, i) => { const t = toD(d); if (t >= range.from && t <= range.to) idx.push(i); });
+  const dates = idx.map(i => toD(days[i]));
+  const notes = (k) => { const d = days[idx[k]]; return D.races.filter(r => r.date === d && r.kind !== "Short/training").map(r => `${r.venue} ${r.kind}`); };
+  timeChart($("#c-load"), {
+    dates, height: 240, markers: raceMarkers, notes,
+    series: [
+      { label: "Fitness (CTL)", color: css("--s1"), values: idx.map(i => D.daily.ctl[i]), fmt: (v) => fmtN(v, 0) },
+      { label: "Fatigue (ATL)", color: css("--s2"), width: 1.5, values: idx.map(i => D.daily.atl[i]), fmt: (v) => fmtN(v, 0) },
+    ], yFmt: (v) => v,
+  });
+  timeChart($("#c-tsb"), {
+    dates, height: 140, zero: true, notes,
+    series: [{ label: "Form (TSB)", color: css("--text-secondary"), width: 1.5, values: idx.map(i => D.daily.tsb[i]), fmt: (v) => fmtN(v, 0) }], yFmt: (v) => v,
+  });
+}
+
+function renderHours() {
+  const idx = weekSlice();
+  timeChart($("#c-hours"), {
+    dates: idx.map(i => weeks[i]), height: 240, bars: true, markers: raceMarkers, tipFmt: (v) => fmtN(v) + " h",
+    series: ["swim", "bike", "run", "strength", "other"].map(s => ({ label: SPORT_LABEL[s], color: css("--" + s), values: idx.map(i => D.features[i][s + "_h"]) })),
+    yFmt: (v) => v + " h", notes: (k) => raceByWeek[D.weeks[idx[k]]] || [],
+  });
+}
+
+// ------------------------------------------------------------------ tables
+function renderBlocks() {
+  const t = $("#t-blocks"); t.replaceChildren();
+  const hd = el("tr"); hd.append(el("th", {}, "12 weeks ending…"));
+  const peaks = D.peaks;
+  for (const p of peaks) hd.append(el("th", {}, `Peak ${p.week}`));
+  hd.append(el("th", {}, "Typical"), el("th", {}, "Before lows (avg)"));
+  t.append(hd);
+  const idxRow = el("tr"); idxRow.append(el("td", {}, "Composite index at end"));
+  for (const p of peaks) idxRow.append(el("td", {}, fmtN(p.index, 2)));
+  const riseRow = el("tr"); riseRow.append(el("td", {}, "Index change over the block"));
+  for (const p of peaks) riseRow.append(el("td", {}, (p.rise > 0 ? "+" : "") + fmtN(p.rise, 2)));
+  riseRow.append(el("td", {}, "–"), el("td", {}, fmtN(D.lows.reduce((a, p) => a + (p.rise || 0), 0) / D.lows.length, 2)));
+  idxRow.append(el("td", {}, "0.00"), el("td", {}, fmtN(D.lows.reduce((a, p) => a + p.index, 0) / D.lows.length, 2)));
+  t.append(idxRow, riseRow);
+  for (const m of D.block_metrics) {
+    const tr = el("tr"); tr.append(el("td", {}, m.label + (m.unit ? ` (${m.unit})` : "")));
+    for (const p of peaks) tr.append(el("td", {}, fmtN(p.summary[m.key], m.dp)));
+    tr.append(el("td", {}, fmtN(D.baseline[m.key], m.dp)));
+    const lv = D.lows.map(p => p.summary[m.key]).filter(v => v != null);
+    tr.append(el("td", {}, lv.length ? fmtN(lv.reduce((a, b) => a + b, 0) / lv.length, m.dp) : "–"));
+    t.append(tr);
+  }
+}
+
+const raceRows = D.race_blocks.map(b => {
+  const L = {}; for (const l of b.race.legs) L[l.sport] ||= l;
+  return {
+    date: b.race.date, venue: b.race.venue, kind: b.race.kind, total: b.race.total_min,
+    swim: L.swim?.pace ?? null, swim_km: L.swim?.km ?? null, bike: L.bike?.kmh ?? null, watts: L.bike?.avg_power ?? null,
+    bike_km: L.bike?.km ?? null, run: L.run?.pace ?? null, run_km: L.run?.km ?? null,
+    ctl: b.ctl, tsb: b.tsb, index: b.index, hours: b.summary?.total_h ?? null, source: b.race.source,
+  };
+});
+const RACE_COLS = [
+  ["date", "Date", (v) => v], ["venue", "Venue", (v) => v], ["kind", "Type", (v) => v], ["total", "Total (min)", (v) => fmtN(v, 0)],
+  ["swim", "Swim /100m", fmtMin], ["swim_km", "Swim km", (v) => fmtN(v, 2)], ["bike", "Bike km/h", (v) => fmtN(v, 1)], ["watts", "Bike W", (v) => fmtN(v, 0)],
+  ["run", "Run /km", fmtMin], ["run_km", "Run km", (v) => fmtN(v, 2)], ["ctl", "CTL", (v) => fmtN(v, 0)], ["tsb", "TSB", (v) => fmtN(v, 0)],
+  ["index", "Index", (v) => fmtN(v, 2)], ["hours", "12-wk h", (v) => fmtN(v, 1)], ["source", "Recorded as", (v) => v || ""],
+];
+let raceSort = { key: "date", dir: 1 };
+const rk = $("#race-kind");
+[...new Set(raceRows.map(r => r.kind))].forEach(k => rk.append(el("option", { value: k }, k)));
+rk.onchange = renderRaces;
+function renderRaces() {
+  const t = $("#t-races"); t.replaceChildren();
+  const hd = el("tr");
+  for (const [k, label] of RACE_COLS) {
+    const th = el("th", { class: "sortable" + (["venue", "kind", "source"].includes(k) ? " t" : ""), "aria-sort": raceSort.key === k ? (raceSort.dir > 0 ? "ascending" : "descending") : "none" }, label + (raceSort.key === k ? (raceSort.dir > 0 ? " ▲" : " ▼") : ""));
+    th.onclick = () => { raceSort = { key: k, dir: raceSort.key === k ? -raceSort.dir : 1 }; renderRaces(); };
+    hd.append(th);
+  }
+  t.append(hd);
+  const rows = raceRows.filter(r => !rk.value || r.kind === rk.value).sort((a, b) => {
+    const x = a[raceSort.key], y = b[raceSort.key];
+    if (x == null) return 1; if (y == null) return -1;
+    return (x > y ? 1 : x < y ? -1 : 0) * raceSort.dir;
+  });
+  for (const r of rows) {
+    const tr = el("tr");
+    for (const [k, , f] of RACE_COLS) tr.append(el("td", typeof r[k] === "string" ? { class: "t" } : {}, f(r[k])));
+    t.append(tr);
+  }
+}
+
+function renderDrivers() {
+  const box = $("#drivers"); box.replaceChildren();
+  const meta = Object.fromEntries(D.block_metrics.map(m => [m.key, m]));
+  for (const d of D.drivers) {
+    const bar = el("div", { class: "bar", title: `r = ${d.r}, n = ${d.n} weeks` });
+    const i = el("i"); const w = Math.abs(d.r) * 50;
+    i.style.width = w + "%"; i.style.left = d.r >= 0 ? "50%" : (50 - w) + "%";
+    i.style.background = css(d.r >= 0 ? "--div-pos" : "--div-neg");
+    bar.append(i);
+    box.append(el("div", {}, meta[d.key]?.label || d.key), bar, el("div", { class: "r" }, (d.r > 0 ? "+" : "") + d.r.toFixed(2)));
+  }
+  document.getElementById("drv-note")?.remove();
+  box.after(el("p", { class: "muted", id: "drv-note" }, `n = number of overlapping 12-week windows (${D.drivers[0]?.n ?? 0} for training traits; fewer for HRV/sleep, which start in 2023–24). Because consecutive windows share 11 of 12 weeks, the effective sample is about a twelfth of n.`));
+}
+
+// ------------------------------------------------------------------ zones
+function renderZones() {
+  const z = D.zones, pk = z.at_best_peak || {};
+  const pace = (s) => s == null ? "–" : fmtMin(s) + "/km";
+  $("#zones-sub").textContent = `Estimated from your runs, rides and race legs up to ${z.as_of}. Enter these in Garmin Connect (Settings → User Settings → Heart Rate / Power Zones, based on lactate threshold) so watch readouts and alerts match.`;
+  const tiles = $("#z-tiles");
+  tiles.append(
+    tile("Max heart rate", `${z.max_hr} bpm`, "Highest sustained 30 s HR in recent runs"),
+    tile("Run threshold HR", `${z.run_lthr} bpm`, "Best 20-min run efforts (mostly race run legs)"),
+    tile("Bike threshold HR", `${z.bike_lthr} bpm`, `${z.bike_hr_artifact_rides} of ${z.bike_rides_checked} recent rides had implausible HR and were ignored`),
+    tile("FTP", `${z.ftp} W`, pk.ftp ? `${pk.ftp} W at your best block (${pk.week})` : ""),
+    tile("Run threshold pace", pace(z.run_threshold_pace), pk.run_threshold_pace ? `${pace(pk.run_threshold_pace)} at your best block` : ""),
+  );
+  if (z.easy_run) tiles.append(tile("Easy (Z2) run", `${z.easy_run.hr_lo}–${z.easy_run.hr_hi} bpm`,
+    `≈ ${pace(z.easy_run.pace_at_lo)} to ${pace(z.easy_run.pace_at_hi)} on flat ground now (fit to ${z.easy_run.n_runs} recent runs). Keep most easy runs in the lower half.`));
+  const box = $("#z-tables");
+  for (const t of Object.values(z.tables)) {
+    const wrap = el("div"); wrap.append(el("h3", {}, t.title));
+    const tb = el("table");
+    const hd = el("tr"); hd.append(el("th", {}, "Zone"), el("th", {}, t.unit === "pace" ? "Pace /km" : t.unit)); tb.append(hd);
+    for (const r of t.rows) {
+      let v;
+      // fast/slow are the zone's time-per-km bounds: no slow bound = open-ended slower, no fast bound = open-ended faster
+      if (t.unit === "pace") v = r.slow == null ? `slower than ${fmtMin(r.fast)}` : r.fast == null ? `faster than ${fmtMin(r.slow)}` : `${fmtMin(r.fast)} – ${fmtMin(r.slow)}`;
+      else v = r.lo == null ? `under ${r.hi + 1}` : r.hi == null ? `${r.lo}+` : `${r.lo} – ${r.hi}`;
+      const tr = el("tr"); tr.append(el("td", {}, r.zone), el("td", {}, v)); tb.append(tr);
+    }
+    wrap.append(tb); box.append(wrap);
+  }
+  const m = $("#z-method");
+  for (const line of [
+    "Run zones: Joe Friel's lactate-threshold model (Z2 = 85–89% of threshold HR). Bike HR zones: Friel's cycling model (Z2 = 81–89%). Power: Coggan's 7 zones.",
+    "Threshold HR ≈ the average HR of your hardest 20-minute stretches over the last 18 months. Your Olympic run legs average 163–172 bpm, which agrees. Runalyze's estimate of ~180 is too high.",
+    "Bike HR is lower than run HR at the same effort, so bike and run need separate zones. Rides where HR exceeded max HR or sat above run threshold for 40+ minutes are treated as optical-sensor errors; a chest strap fixes this.",
+    "FTP = 95% of the median of your three best 20-minute powers in the last 12 months (or best 60-minute power if higher). Run threshold pace = Garmin's current 10K prediction pace; both drop after a lay-off and rise with training, so re-run this after each export.",
+    "The intensity split elsewhere in this report (easy / moderate / at-threshold) now uses these zones on the raw HR streams for runs and rides. Swims are excluded because wrist HR in water is unreliable.",
+  ]) m.append(el("li", {}, line));
+}
+
+// ------------------------------------------------------------------ findings
+function renderFindings() {
+  const box = $("#findings");
+  // findings are generated by report.py from computed numbers only (no free text from the exports)
+  for (const f of D.findings) { const p = document.createElement("div"); p.innerHTML = f; box.append(p); }
+}
+
+// ------------------------------------------------------------------ taper history
+function renderTapers() {
+  const ts = D.taper_summary, box = $("#taper-summary");
+  if (ts) {
+    const b = ts.better, w = ts.worse;
+    const p1 = el("p");
+    p1.append(el("b", {}, `Your better-executed races (${ts.better_races.join(", ")}) all started at TSB ${b.tsb_lo} to ${b.tsb_hi} (median ${fmtN(b.tsb_median, 0)}).`),
+      document.createTextNode(` The rest (${ts.worse_races.join(", ")}) ranged from ${w.tsb_lo} to ${w.tsb_hi} (median ${fmtN(w.tsb_median, 0)}): both "no taper" and "very fresh" went worse.`));
+    const p2 = el("p", {}, `Before the better races, load was about ${Math.round(b.wk2_median * 100)}% of normal the week before and ${Math.round(b.wk1_median * 100)}% in race week (worse races: ${Math.round(w.wk2_median * 100)}% and ${Math.round(w.wk1_median * 100)}%), with ${fmtN(b.hard_days_median, 0)} hard days kept in the final 10 (worse: ${fmtN(w.hard_days_median, 0)}). The taper length was close to textbook (about 10 days). What differed was where you landed: moderately fresh, not very fresh, with some intensity still in the legs.`);
+    const p3 = el("p", { class: "muted" }, `Not yet tested: your better races came at CTL ${b.ctl_lo}–${b.ctl_hi}. Your fittest races (CTL 120–140) all had a long taper or none. A high-CTL build followed by this taper, landing at TSB +3 to +16, is the combination your history suggests but hasn't tried. With ${b.n + w.n} scored races and differing courses and conditions, treat this as a hypothesis to test on a B race.`);
+    box.append(p1, p2, p3);
+  }
+  const t = $("#t-tapers");
+  const cols = [["date", "Date", (v) => v], ["venue", "Venue", (v) => v], ["kind", "Type", (v) => v], ["ctl", "CTL", (v) => fmtN(v, 0)], ["tsb", "TSB", (v) => fmtN(v, 0)],
+    ["wk2", "Week −2 load", (v) => v == null ? "–" : Math.round(v * 100) + "%"], ["wk1", "Race week load", (v) => v == null ? "–" : Math.round(v * 100) + "%"],
+    ["hard_days10", "Hard days (10 d)", (v) => v], ["run_vs_pred", "Run vs prediction", (v) => fmtN(v, 3)], ["run_hr_frac", "Run HR / threshold", (v) => fmtN(v, 2)],
+    ["bike_if", "Bike W / FTP", (v) => fmtN(v, 2)], ["score", "Score", (v) => v == null ? "–" : (v > 0 ? "+" : "") + v.toFixed(2)]];
+  const hd = el("tr"); for (const [k, l] of cols) hd.append(el("th", ["venue", "kind"].includes(k) ? { class: "t" } : {}, l)); t.append(hd);
+  for (const r of D.taper_history) {
+    const tr = el("tr");
+    for (const [k, , f] of cols) tr.append(el("td", ["venue", "kind"].includes(k) ? { class: "t" } : {}, k === "kind" && r.format_changed ? `${r.kind} (format changed)` : f(r[k] ?? null)));
+    t.append(tr);
+  }
+}
+
+// ------------------------------------------------------------------ planner (logic lives in planner.js)
+const P = Planner.createPlanner(D);
+const { TSB_BAND, TS, best, LIB, DT, DEFAULT_TEMPLATE, QCAP_MIN, DAYS, SPORT_LABEL: SL } = P.constants;
+const M = P.constants.M;
+const mondayOf = Planner.mondayOf;
+const LSTORE = "tri-plan-v3";
+const RC = D.race_calendar || { races: [] };
+let serverMode = false;             // true when served by server.py (saves go to the Pi)
+let dirty = false;
+let lastSaved = null;
+
+function chooseBundle() {
+  const local = JSON.parse(localStorage.getItem(LSTORE) || "null");
+  const file = D.saved_plan;
+  const t = (b) => b?.plan?.modified || "";
+  if (file && (!local || t(file) > t(local))) return { b: file, source: "file" };
+  return { b: local, source: local ? "browser" : "new" };
+}
+let { b: startBundle, source: planSource } = chooseBundle();
+let S = P.newState(startBundle, RC.races || [], []);
+const markDirty = () => { dirty = true; S.plan.modified = new Date().toISOString(); localStorage.setItem(LSTORE, JSON.stringify(P.bundle(S))); setStatus(serverMode ? "Unsaved changes" : ""); };
+const setStatus = (txt) => { $("#p-file-status").textContent = txt; };
+
+function tile(k, v, d, status) {
+  const t = el("div", { class: "tile" });
+  t.append(el("div", { class: "k" }, k), el("div", { class: "v" }, v));
+  if (status) {
+    const s = el("div", { class: "status" });
+    const dot = el("span", { "aria-hidden": "true" }, status.icon); dot.style.color = css(status.color);
+    s.append(dot, document.createTextNode(status.label)); t.append(s);
+  }
+  if (d) t.append(el("div", { class: "d" }, d));
+  return t;
+}
+
+const STYLE_NOTE = {
+  standard: "Textbook taper (Bosquet et al. 2007 meta-analysis: 8–14 days, volume down 40–60%, intensity kept): about 9 days for Olympic, 12 for 70.3, 3 weeks for Ironman.",
+  personal: TS ? `From your data: your better-executed races started at TSB ${TS.better.tsb_lo} to ${TS.better.tsb_hi} with about ${fmtN(TS.better.hard_days_median, 0)} hard days kept in the last 10. Not yet tested: the planner scales that taper shape per A race until a steady build lands on TSB ${fmtN(TS.better.tsb_median, 0)}, a shallower taper than you've done, at a higher CTL than any of those races (${TS.better.ctl_lo}–${TS.better.ctl_hi}). Ironman uses the textbook step-down.` : "",
+};
+
+// ---- race calendar (intervals.icu, read-only) + what-if races (this page only, never saved)
+function renderRaceCalendar() {
+  const banner = $("#p-race-banner");
+  const msgs = [];
+  if (RC.error) msgs.push(RC.error);
+  if (!RC.fetched && !(RC.races || []).length) msgs.push("No races fetched from intervals.icu yet (races.py). Add A/B/C race events there, or try what-if races below.");
+  banner.hidden = !msgs.length; banner.textContent = msgs.join("\n");
+  banner.className = "banner" + (RC.error && !RC.stale ? "" : " info");
+  const t = $("#t-races"); t.replaceChildren();
+  const hd = el("tr"); for (const h of ["Date", "Priority", "Race", "Distance", "Race morning", ""]) hd.append(el("th", { class: "t" }, h)); t.append(hd);
+  const p = P.project(S);
+  for (const r of P.allRaces(S)) {
+    const tr = el("tr", r.what_if ? { class: "whatif" } : {});
+    const m = p.mornings[r.date];
+    tr.append(el("td", { class: "t" }, r.date), el("td", { class: "t" }, r.priority), el("td", { class: "t" }, r.name + (r.what_if ? " (what-if, not saved)" : "")),
+      el("td", { class: "t" }, r.kind), el("td", { class: "t" }, m ? `TSB ${fmtN(m.tsb, 0)}, CTL ${fmtN(m.ctl, 0)}` : "–"));
+    const td = el("td", { class: "t" });
+    if (r.what_if) { const x = el("button", { "aria-label": `Remove ${r.name}` }, "×"); x.onclick = () => { S.whatIfs = S.whatIfs.filter(w => w !== r); refreshAll(); }; td.append(x); }
+    else td.append(el("span", { class: "muted" }, "intervals.icu"));
+    tr.append(td); t.append(tr);
+  }
+  const box = $("#p-whatif"); box.replaceChildren();
+  box.append(el("span", { class: "muted" }, "What-if race:"));
+  const nm = el("input", { type: "text", placeholder: "Name", "aria-label": "What-if race name", style: "width:150px" });
+  const dd = el("input", { type: "date", "aria-label": "What-if race date", min: D.plan.start_week });
+  const kd = el("select", { "aria-label": "What-if race distance" }); for (const k of P.constants.KINDS) kd.append(el("option", {}, k)); kd.value = "Olympic";
+  const pd = el("select", { "aria-label": "What-if race priority" }); for (const k of ["A", "B", "C"]) pd.append(el("option", {}, k));
+  const add = el("button", {}, "Try it");
+  add.onclick = () => { if (!dd.value) { dd.focus(); return; } S.whatIfs.push({ date: dd.value, name: nm.value.trim() || "What-if", kind: kd.value, priority: pd.value, what_if: true }); refreshAll(); };
+  box.append(nm, dd, kd, pd, add);
+  const known = new Set(P.allRaces(S).map(r => r.date));
+  const sugg = D.plan.next_races.filter(r => !known.has(r.date) && r.date >= D.plan.start_week);
+  if (sugg.length) box.append(el("span", { class: "muted" }, "From your history (add in intervals.icu to keep): " + sugg.map(r => `${r.venue} ${r.kind} ~${r.date}`).join(", ")));
+}
+
+$("#p-style").value = S.plan.style;
+$("#p-style").onchange = () => { S.plan.style = $("#p-style").value; markDirty(); renderPlan(); };
+$("#p-fill").onclick = () => { P.fillPlan(S); markDirty(); refreshAll(); };
+$("#p-reset").onclick = () => { S.plan.weeks = []; P.syncWeeks(S); markDirty(); refreshAll(); };
+$("#p-csv").onclick = () => {
+  const rows = [["week_start", "phase", "swim_h", "bike_h", "run_h", "strength_sessions", "hard_pct", "total_h", "est_load", "locked"]];
+  S.plan.weeks.forEach((w, i) => rows.push([w.week, P.phaseOf(S, i), w.swim, w.bike, w.run, w.strength, w.hard, P.weekHours(w).toFixed(2), P.weekLoad(w).toFixed(0), w.locked ? 1 : 0]));
+  const blob = new Blob([rows.map(r => r.join(",")).join("\n")], { type: "text/csv" });
+  el("a", { href: URL.createObjectURL(blob), download: "training-plan.csv" }).click();
+};
+
+function renderPlan() {
+  const sc = S.plan.taperScales || {};
+  const scTxt = Object.entries(sc).map(([d, v]) => `${d} ×${v}`).join(", ");
+  $("#p-style-note").textContent = STYLE_NOTE[S.plan.style] + (scTxt ? ` Taper depth per A race: ${scTxt}.` : "");
+  const t = $("#t-plan"); t.replaceChildren();
+  const hd = el("tr");
+  for (const h of ["Week of", "Phase", "Swim h", "Bike h", "Run h", "Strength ×", "Hard %", "Total h", "Est. load", ""]) hd.append(el("th", {}, h));
+  t.append(hd);
+  S.plan.weeks.forEach((w, i) => {
+    const tr = el("tr");
+    tr.append(el("td", {}, w.week), el("td", { class: "phase" }, P.phaseOf(S, i)));
+    for (const k of ["swim", "bike", "run", "strength", "hard"]) {
+      const td = el("td"), inp = el("input", { type: "number", min: 0, max: k === "hard" ? 90 : 60, step: k === "strength" ? 1 : k === "hard" ? 1 : 0.25, value: w[k], "aria-label": `${k} ${w.week}` });
+      inp.onchange = () => { w[k] = Math.max(0, +inp.value || 0); w.locked = true; markDirty(); renderPlan(); renderRaceCalendar(); };
+      td.append(inp); tr.append(td);
+    }
+    tr.append(el("td", {}, fmtN(P.weekHours(w))), el("td", {}, fmtN(P.weekLoad(w), 0)));
+    const lk = el("button", { title: w.locked ? "Locked: refills keep this week. Click to unlock." : "Unlocked: refills may change this week.", "aria-label": `${w.locked ? "Unlock" : "Lock"} week ${w.week}` }, w.locked ? "🔒" : "–");
+    lk.onclick = () => { w.locked = !w.locked; markDirty(); renderPlan(); };
+    const td = el("td"); td.append(lk); tr.append(td);
+    t.append(tr);
+  });
+  const p = P.project(S);
+  const dates = p.days.map(toD);
+  const races = P.allRaces(S);
+  const refs = [{ y: best.summary.ctl_end, label: `CTL at best block (${best.week}): ${fmtN(best.summary.ctl_end, 0)}` }];
+  const marks = races.map(r => ({ d: toD(r.date), label: r.name }));
+  const notes = (k) => {
+    const d = p.days[k], out = [];
+    const r = races.find(x => x.date === d);
+    if (r) out.push(`${r.priority} race: ${r.name} (${r.kind})${r.what_if ? ", what-if" : ""}`);
+    const w = S.plan.weeks.find(x => x.week === mondayOf(d));
+    if (w) out.push(`Planned week: ${fmtN(P.weekHours(w))} h, ${w.hard}% hard`);
+    return out;
+  };
+  timeChart($("#c-plan"), { dates, height: 240, refs, markers: marks, notes,
+    series: [{ label: "Projected CTL", color: css("--s1"), values: p.ctl, fmt: (v) => fmtN(v, 0) },
+             { label: "Projected ATL", color: css("--s2"), width: 1.5, values: p.atl, fmt: (v) => fmtN(v, 0) }], yFmt: (v) => v });
+  const firstA = P.aRaces(S)[0];
+  const [lo, hi] = TSB_BAND[S.plan.style][firstA?.kind || "Olympic"];
+  timeChart($("#c-plan-tsb"), { dates, height: 140, zero: true, notes,
+    refs: [{ y: hi, label: `A-race target ${lo} to ${hi}` }, { y: lo, label: "" }],
+    series: [{ label: "Projected TSB", color: css("--text-secondary"), width: 1.5, values: p.tsb, fmt: (v) => fmtN(v, 0) }], yFmt: (v) => v });
+
+  const tiles = $("#p-tiles"); tiles.replaceChildren();
+  if (!p.days.length) return;
+  for (const r of races) {
+    const m = p.mornings[r.date]; if (!m) continue;
+    if (r.priority === "A") {
+      const [a, b] = TSB_BAND[S.plan.style][r.kind];
+      const pct = m.ctl / best.summary.ctl_end;
+      tiles.append(tile(`A race morning: ${r.name}`, `TSB ${fmtN(m.tsb, 0)}`, `CTL ${fmtN(m.ctl, 0)} (${Math.round(pct * 100)}% of best block). Target TSB ${a} to ${b}.`,
+        m.tsb >= a && m.tsb <= b ? { icon: "●", color: "--good", label: "In the target range" } : m.tsb < a ? { icon: "▲", color: "--warning", label: "Still fatigued: deepen the taper" } : { icon: "▲", color: "--warning", label: "Fresher than target: shorten the taper" }));
+    } else {
+      tiles.append(tile(`${r.priority} race morning: ${r.name}`, `TSB ${fmtN(m.tsb, 0)}`, `CTL ${fmtN(m.ctl, 0)}; race day counted as ${D.plan.race_day_load[r.kind]} load`,
+        m.tsb >= 0 ? { icon: "●", color: "--good", label: "Fresh enough to race it properly" } : m.tsb >= -10 ? { icon: "▲", color: "--warning", label: "Racing through some fatigue" } : { icon: "◆", color: "--serious", label: "Racing tired" }));
+    }
+  }
+  let maxRamp = 0;
+  const raceDays = new Set(races.map(r => r.date));
+  for (let i = 7; i < p.ctl.length; i += 7) {
+    if (p.days.slice(i - 7, i + 1).some(d => raceDays.has(d))) continue;
+    maxRamp = Math.max(maxRamp, p.ctl[i] - p.ctl[i - 7]);
+  }
+  const n = S.plan.weeks.length, avgH = n ? S.plan.weeks.reduce((a, w) => a + P.weekHours(w), 0) / n : 0;
+  tiles.append(
+    tile("Steepest weekly CTL rise", fmtN(maxRamp, 1), `Best block ramped ${fmtN(best.summary.ctl_ramp, 1)}/wk on average`,
+      maxRamp > 7 ? { icon: "◆", color: "--serious", label: "Steeper than any of your peak builds" } : { icon: "●", color: "--good", label: "Within your history" }),
+    tile("Average planned hours / week", fmtN(avgH, 1), `Best block ${fmtN(best.summary.total_h, 1)} h; last 4 weeks ${fmtN(P.recentAvg("total_h"), 1)} h`));
+}
+
+// ---- weekly template
+const ROLE_OPTS = { swim: ["", "easy", "technique", "quality"], bike: ["", "easy", "quality", "long"], run: ["", "easy", "quality", "long", "brick"], strength: ["", "strength"] };
+const ROLE_LABEL = { "": "–", easy: "Easy", technique: "Technique", quality: "Quality", long: "Long", brick: "Off the bike", strength: "Strength" };
+function renderTemplate() {
+  const t = $("#t-template"); t.replaceChildren();
+  const hd = el("tr"); hd.append(el("th", {}, "")); DAYS.forEach(d => hd.append(el("th", {}, d))); t.append(hd);
+  for (const sp of ["swim", "bike", "run", "strength"]) {
+    const tr = el("tr"); tr.append(el("td", {}, SPORT_LABEL[sp]));
+    DAYS.forEach((_, di) => {
+      const sel = el("select", { "aria-label": `${sp} ${DAYS[di]}` });
+      for (const r of ROLE_OPTS[sp]) sel.append(el("option", { value: r }, ROLE_LABEL[r]));
+      sel.value = S.tmpl[sp][di] || "";
+      sel.onchange = () => { S.tmpl[sp][di] = sel.value; markDirty(); };
+      const td = el("td"); td.append(sel); tr.append(td);
+    });
+    t.append(tr);
+  }
+  const note = $("#template-note"); note.replaceChildren();
+  if (DT) {
+    const days = (sp) => Object.entries(DT.sessions_by_day[sp] || {}).map(([d, n]) => `${d} ${n}`).join(", ");
+    note.append(document.createTextNode(`Default is computed from your best block (${DT.block}). Days per weekday over those 12 weeks: swim ${days("swim")}; bike ${days("bike")}; run ${days("run")}; strength ${days("strength")}. Long ride ${DT.long_ride_day}, long run ${DT.long_run_day}. Quality sessions are placed to spread hard days (bike ${DT.quality_days.bike}, run ${DT.quality_days.run}, swim ${DT.quality_days.swim}) and never the day before a long session. ${DT.moved_run ? (DT.moved_run[1] ? `Your ${DT.moved_run[0]} easy run moved to ${DT.moved_run[1]} so you don't run the day after the long run. ` : `Your ${DT.moved_run[0]} easy run was dropped: running the day after the long run adds impact on tired legs, and every other day would make three running days in a row. `) : ""}${DT.bricks_found ? `Run off the bike on ${DT.brick_day} (${DT.bricks_found} found in the block).` : `No runs off the bike were found in the block; one is added after the long ride by rule.`} Changes apply on the next Generate. `));
+  }
+  const reset = el("button", {}, "Reset to data default");
+  reset.onclick = () => { S.tmpl = JSON.parse(JSON.stringify(DEFAULT_TEMPLATE)); markDirty(); renderTemplate(); };
+  note.append(reset);
+}
+
+// ---- sessions calendar + export
+let generated = [];
+function renderCalendar() {
+  const t = $("#t-cal"); t.replaceChildren();
+  if (!generated.length) return;
+  const hd = el("tr"); hd.append(el("th", {}, "Week")); DAYS.forEach(d => hd.append(el("th", {}, d))); t.append(hd);
+  const byDate = {}; for (const s of generated) (byDate[s.date] ||= []).push(s);
+  const tip = $("#cal-tip");
+  S.plan.weeks.forEach((w, i) => {
+    const tr = el("tr");
+    const end = iso(new Date(toD(w.week).getTime() + 7 * DAY));
+    const wkSess = generated.filter(s => s.date >= w.week && s.date < end);
+    const hrs = wkSess.reduce((a, s) => a + s.secs, 0) / 3600;
+    const runBike = wkSess.filter(s => s.sport === "run" || s.sport === "bike");
+    const hardPct = runBike.length ? 100 * runBike.reduce((a, s) => a + P.hardSecs(s.steps, s.sport), 0) / Math.max(1, runBike.reduce((a, s) => a + s.secs, 0)) : 0;
+    const wk = el("td", { class: "wk" });
+    wk.append(el("div", {}, w.week), el("div", {}, P.phaseOf(S, i)), el("div", {}, `${fmtN(hrs, 1)} h (plan ${fmtN(P.weekHours(w), 1)})`), el("div", {}, `${Math.round(hardPct)}% hard (plan ${w.hard}%)`));
+    tr.append(wk);
+    DAYS.forEach((_, di) => {
+      const d = iso(new Date(toD(w.week).getTime() + di * DAY)), td = el("td");
+      for (const s of byDate[d] || []) {
+        const chip = el("button", { class: "chip" + (s.role === "quality" ? " q" : "") + (s.sport === "race" ? " race" : ""), type: "button" });
+        chip.style.borderLeftColor = css("--" + (s.sport === "race" ? "other" : s.sport));
+        chip.append(document.createTextNode(s.name), el("div", { class: "d" }, s.secs ? `${SPORT_LABEL[s.sport] || ""} · ${P.fmtDur(s.secs)}${s.kind ? " · " + s.kind : ""}` : ""));
+        const show = (e) => { tip.textContent = `${s.name}\n${P.humanText(s)}${s.role === "quality" ? "\n\n(click to swap)" : ""}`; tip.style.display = "block"; tip.style.left = Math.min(innerWidth - 380, e.clientX + 12) + "px"; tip.style.top = (e.clientY + 12) + "px"; };
+        chip.addEventListener("pointermove", show);
+        chip.addEventListener("focus", () => { const r = chip.getBoundingClientRect(); show({ clientX: r.right, clientY: r.top }); });
+        chip.addEventListener("pointerleave", () => tip.style.display = "none");
+        chip.addEventListener("blur", () => tip.style.display = "none");
+        if (s.role === "quality" && s.key) chip.onclick = () => {
+          const alts = LIB.filter(x => x.sport === s.sport && x.kind === s.kind && x.est_s <= QCAP_MIN[s.sport] * 60);
+          const next = alts[(alts.findIndex(x => x.id === s.libId) + 1) % alts.length];
+          S.sessions.overrides[s.key] = next.id; markDirty();
+          generated = P.generateSessions(S); renderCalendar();
+        };
+        td.append(chip);
+      }
+      tr.append(td);
+    });
+    t.append(tr);
+  });
+  $("#s-status").textContent = `${generated.filter(s => s.sport !== "race").length} sessions, ${S.plan.weeks.length} weeks.`;
+}
+$("#s-gen").onclick = () => { generated = P.generateSessions(S); renderCalendar(); };
+function buildExport() {
+  if (!generated.length) generated = P.generateSessions(S);
+  return P.buildExport(S, generated, D.plan.start_week);
+}
+$("#s-export").onclick = () => {
+  const blob = new Blob([JSON.stringify(buildExport(), null, 1)], { type: "application/json" });
+  el("a", { href: URL.createObjectURL(blob), download: `intervals-plan-${D.plan.start_week}.json` }).click();
+};
+
+// ---- plan persistence: the Pi (server.py) when available, otherwise a downloaded file
+const planBundle = () => P.bundle(S);
+$("#p-save").onclick = async () => {
+  if (serverMode) {
+    try {
+      const r = await fetch("api/plan", { method: "PUT", headers: { "Content-Type": "application/json", "If-Match": lastSaved || "*" }, body: JSON.stringify(planBundle()) });
+      if (r.status === 409) { setStatus("Not saved: the plan changed on the Pi since this page loaded (e.g. the weekly run). Reload to see it."); return; }
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      lastSaved = (await r.json()).modified; dirty = false; setStatus("Saved to the Pi.");
+    } catch (e) { setStatus(`Not saved: ${e.message}`); }
+    return;
+  }
+  const blob = new Blob([JSON.stringify(planBundle(), null, 1)], { type: "application/json" });
+  el("a", { href: URL.createObjectURL(blob), download: "training-plan.json" }).click();
+  setStatus("Downloaded training-plan.json. Put it in your state folder (TRI_STATE) and main.py embeds it in future reports.");
+};
+$("#p-load").onclick = () => $("#p-load-file").click();
+$("#p-load-file").onchange = async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const b = JSON.parse(await f.text());
+    if (b.format !== "training-analysis-plan" || !b.plan) throw new Error("not a plan file");
+    applyBundle(b); markDirty();
+    setStatus(`Loaded ${f.name} (saved ${b.saved?.slice(0, 16).replace("T", " ") || "?"}).${serverMode ? " Press Save plan to keep it on the Pi." : ""}`);
+  } catch (err) { setStatus(`Couldn't load ${f.name}: ${err.message}`); }
+  e.target.value = "";
+};
+function applyBundle(b) {
+  const whatIfs = S.whatIfs;
+  S = P.newState(b, RC.races || [], whatIfs);
+  $("#p-style").value = S.plan.style;
+  refreshAll();
+}
+async function detectServer() {
+  try {
+    const r = await fetch("api/ping", { cache: "no-store" });
+    if (!r.ok) return;
+    serverMode = true;
+    $("#p-save").textContent = "Save plan to the Pi";
+    const pr = await fetch("api/plan", { cache: "no-store" });
+    if (pr.ok) {
+      const b = await pr.json();
+      lastSaved = b?.plan?.modified || null;
+      if (b?.plan && (b.plan.modified || "") > (S.plan.modified || "")) { applyBundle(b); setStatus("Showing the plan saved on the Pi."); }
+    }
+  } catch { /* opened as a file: downloads instead */ }
+}
+addEventListener("beforeunload", (e) => { if (serverMode && dirty) { e.preventDefault(); e.returnValue = ""; } });
+
+function refreshAll() {
+  P.syncWeeks(S);
+  renderRaceCalendar(); renderTemplate(); renderPlan();
+  generated = P.generateSessions(S); renderCalendar();
+}
+
+// ------------------------------------------------------------------ render
+function renderHistory() { renderFitness(); renderMarker(); renderLoad(); renderHours(); }
+function renderAll() { renderHistory(); renderDrivers(); renderPlan(); }
+$("#subtitle").textContent = `Garmin + Runalyze, ${D.weeks[0]} to ${D.data_end}. ${D.races.filter(r => r.kind !== "Short/training").length} races, ${D.features.reduce((a, f) => a + f.sessions, 0)} sessions.`;
+$("#footer").textContent = `Generated ${D.generated}. Planner load per hour: run ${M.run.a} + ${M.run.b} × hard fraction, bike ${M.bike.a} + ${M.bike.b} × hard fraction (fitted on ${M.run.n} runs and ${M.bike.n} rides), swim ${M.swim.a}, strength ${M.strength.a}.`;
+$("#from").value = iso(range.from); $("#to").value = iso(range.to);
+renderFindings(); renderZones(); renderBlocks(); renderRaces(); renderTapers();
+P.syncWeeks(S);
+if (!S.plan.weeks.some(w => P.weekHours(w) > 0)) P.fillPlan(S);
+renderHistory(); renderDrivers();
+refreshAll();
+if (planSource === "file") setStatus(`Using the saved plan (${(D.saved_plan.saved || "").slice(0, 16).replace("T", " ")}).`);
+detectServer();
+let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { renderHistory(); renderPlan(); }, 150); });
+</script>
+</body>
+</html>

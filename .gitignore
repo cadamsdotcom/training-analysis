@@ -1,0 +1,28 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Generated output: contains personal training, health and location-derived data
+out/
+
+# Planner exports and push state (personal schedule)
+intervals-plan-*.json
+pushed.json
+
+# Python / OS noise
+__pycache__/
+*.pyc
+.DS_Store
+
+# Saved planner state (personal schedule)
+training-plan.json
+
+# Private notes (health data, race plans): kept outside the repo (TRI_STATE on the Pi)
+NOTES.md
+
+# Garmin's own API documentation: not ours to redistribute. Re-extract it locally (see README).
+docs/garmin-personal-api.openapi.json
+
+# Local state (plan, push history, race cache, proposals)
+state/
