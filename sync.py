@@ -13,7 +13,6 @@ Cache layout (OUT_DIR/cache/garmin/):
   activities.json  {activityId: activity in the Garmin export's summarizedActivities format}
   streams.json     {activityId: per-activity stream summary in the same shape as the Runalyze stream cache}
   wellness.json    {"rhr": {date: bpm}, "hrv": {date: ms}, "sleep_h": {date: h}, "vo2": {"run": {}, "bike": {}}}
-  fit/<id>.zip     original activity files as downloaded
 """
 import datetime as dt
 import json
@@ -131,7 +130,6 @@ def default_since(cache_acts, out, garmin_export=None, today=None):
 def sync_activities(cache, since, until):
     acts_path, streams_path = os.path.join(cache, "activities.json"), os.path.join(cache, "streams.json")
     acts, streams = read_json(acts_path, {}), read_json(streams_path, {})
-    os.makedirs(os.path.join(cache, "fit"), exist_ok=True)
     found, start = [], 0
     while True:
         page = g.get("/activitylist-service/activities/search/activities",
@@ -151,19 +149,14 @@ def sync_activities(cache, since, until):
         acts[key] = to_export_format(a)
         if a.get("parent") or a.get("isParent") or key in streams:
             continue  # multisport parents: their legs carry the data
-        fit_path = os.path.join(cache, "fit", f"{key}.zip")
         try:
-            if not os.path.exists(fit_path):
-                raw = g.get(f"/download-service/files/activity/{key}", raw=True)
-                with open(fit_path, "wb") as f:
-                    f.write(raw)
-            raw = open(fit_path, "rb").read()
+            raw = g.get(f"/download-service/files/activity/{key}", raw=True)
             decoded = fitfile.summary(raw)
             if decoded:
                 streams[key] = stream_record(a, decoded)
                 if STREAM_SPORT.get((a.get("activityType") or {}).get("typeKey")) == "Swimming":
                     streams[key]["laps"] = fitfile.laps(raw)   # a CSS test's 400 and 200 are laps
-        except (g.GarminError, ValueError, KeyError, IndexError, StopIteration) as e:
+        except Exception as e:  # a damaged or missing file mustn't stop the sync
             failed += 1
             print(f"  could not use the file for {a['startTimeLocal'][:16]} {(a.get('activityType') or {}).get('typeKey')}: {e}")
     write_json(acts_path, acts)
