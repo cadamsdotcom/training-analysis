@@ -1,12 +1,16 @@
 """sync.py conversions and the merge with exports (offline, synthetic data)."""
 import datetime as dt
+import io
 import json
 import os
 import sys
 import tempfile
 import unittest
+import urllib.error
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import garmin_api  # noqa: E402
 import load  # noqa: E402
 import sync  # noqa: E402
 
@@ -71,6 +75,41 @@ class FirstSync(unittest.TestCase):
             self.assertEqual(sync.default_since({}, out, gdir, today), dt.date(2026, 12, 12))
             cached = {"1": sync.to_export_format(dict(API_ACT, startTimeLocal="2026-12-20 06:00:00"))}
             self.assertEqual(sync.default_since(cached, out, gdir, today), dt.date(2026, 12, 17))
+
+
+class Errors(unittest.TestCase):
+    def test_damaged_file_is_skipped_and_downloaded_again_next_time(self):
+        def get(path, params=None, raw=False):
+            return b"PK damaged zip" if raw else [API_ACT]
+        day = dt.date(2026, 12, 18)
+        with tempfile.TemporaryDirectory() as cache, mock.patch.object(sync.g, "get", side_effect=get) as m:
+            for _ in range(2):
+                _, _, failed, acts, streams = sync.sync_activities(cache, day, day)
+                self.assertEqual((failed, list(acts), streams), (1, ["111"], {}))
+            self.assertEqual(sum(1 for c in m.call_args_list if c.kwargs.get("raw")), 2)
+
+    def request(self, *outcomes):
+        """_request against a list of errors (from urlopen) or bodies; returns (result or error text, waits)."""
+        effects = []
+        for o in outcomes:
+            r = mock.MagicMock()
+            r.__enter__.return_value.read.side_effect = [o]   # an exception here is raised while reading the body
+            effects.append(urllib.error.HTTPError("u", o, "x", {}, io.BytesIO(b"<html>")) if isinstance(o, int) else r)
+        with mock.patch("urllib.request.urlopen", side_effect=effects), mock.patch("time.sleep") as sleep:
+            try:
+                got = garmin_api._request("GET", "/x", {})
+            except garmin_api.GarminError as e:
+                got = str(e)
+        return got, [c.args[0] for c in sleep.call_args_list]
+
+    def test_temporary_errors_are_retried(self):
+        self.assertEqual(self.request(502, 429, TimeoutError("timed out"), b'{"ok": 1}'), ({"ok": 1}, [5, 15, 45]))
+        self.assertEqual(self.request(502, 502, 502, 502), ("Garmin GET /x failed: HTTP 502", [5, 15, 45]))
+        self.assertEqual(self.request(*[TimeoutError("timed out")] * 4)[0], "Garmin GET /x failed: timed out")
+
+    def test_other_4xx_errors_are_not(self):
+        for code in (400, 401, 403, 404):
+            self.assertEqual(self.request(code), (f"Garmin GET /x failed: HTTP {code}", []))
 
 
 if __name__ == "__main__":
