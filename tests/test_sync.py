@@ -88,12 +88,11 @@ class Errors(unittest.TestCase):
                 self.assertEqual((failed, list(acts), streams), (1, ["111"], {}))
             self.assertEqual(sum(1 for c in m.call_args_list if c.kwargs.get("raw")), 2)
 
-    def test_html_error_page_is_left_out_of_the_message(self):
-        for body, shown in ((b"<!DOCTYPE html>\n<html>junk</html>", "(HTML error page)"), (b'{"error": "x"}', '{"error": "x"}')):
-            err = urllib.error.HTTPError("u", 502, "x", {}, io.BytesIO(body))
-            with mock.patch("urllib.request.urlopen", side_effect=err), self.assertRaises(garmin_api.GarminError) as c:
-                garmin_api._request("GET", "/x", {})
-            self.assertEqual(str(c.exception), f"Garmin GET /x failed: HTTP 502 {shown}")
+    def test_message_has_the_status_but_not_the_body(self):
+        err = urllib.error.HTTPError("u", 502, "x", {}, io.BytesIO(b"<html>junk</html>"))
+        with mock.patch("urllib.request.urlopen", side_effect=err), self.assertRaises(garmin_api.GarminError) as c:
+            garmin_api._request("GET", "/x", {})
+        self.assertEqual(str(c.exception), "Garmin GET /x failed: HTTP 502")
 
 
 if __name__ == "__main__":
