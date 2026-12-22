@@ -59,20 +59,6 @@ automatically when the race calendar changed (a race added, removed, moved, or i
 changed; renames don't count), unlocking locked weeks whose role changed (e.g. a locked week that's now a
 race week). Locks are the only way to tell any refill to leave a week alone.
 
-**When Garmin is down**: requests that fail with HTTP 429, a 5xx or a network error are retried 3 times over about
-a minute (longer if Garmin sends `Retry-After`, up to 2 minutes a time). If Garmin still fails, `weekly.py` carries
-on with the data already synced and exits 0: races are fetched, the report is rebuilt, and a banner in the report
-says Garmin data is stale and when the last complete sync was, until the next good one. While it's stale,
-`--weekly` still refills and pushes the plan but skips its suggestions (repeat week, recovery week, intensity
-check), because sessions that haven't synced look like missed training; the summary says so. If Garmin
-is back the same Sunday, running `--weekly` again brings them back; from Monday on it would plan the week after.
-Replans go ahead too, with a note. The push window (above) doesn't change: stale data never widens it.
-A missing or rejected key (401/403) and other 4xx errors still stop the run with exit code 1. `sync.py` on its own
-exits non-zero whenever Garmin fails.
-
-An interrupted sync keeps what it finished, and the next one starts from the same day, so missing files and days
-are fetched then. An activity Garmin has no file for (404) doesn't count as a failure.
-
 **Sessions**: bike and swim quality sessions come from your Garmin workout library (e.g. a past coach's),
 optionally limited with `TRI_LIBRARY_SINCE` / `TRI_LIBRARY_SOURCE`. Run sessions are curated: hill
 repeats and cruise intervals in base, cruise intervals in build, VO2 and race-pace work in peak, plus strides
@@ -95,7 +81,7 @@ Garmin names the activity after the workout, so the next refresh finds it: FTP i
 taper aimed at your race-morning form target, and updates zones in intervals.icu when your data moves them.
 **Proposals** (need your approval on the summary page or in the notification): a recovery week when HRV
 is below your usual range and resting HR is up 3+ bpm on 3 of the last 5 days; repeating a week when you
-did under 60% of it. Neither is made while Garmin data is stale. Weeks you edit in the planner are locked so refills keep them.
+did under 60% of it. Weeks you edit in the planner are locked so refills keep them.
 
 ## Configuration
 

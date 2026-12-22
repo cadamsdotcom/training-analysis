@@ -7,14 +7,12 @@ then rebuild as usual (main.py merges the cache with the exports):
 
 Incremental: starts 3 days before the newest activity already synced; on a first sync, 3 days before the end
 of OUT_DIR/data.json or of the Garmin export (TRI_GARMIN_EXPORT), else 30 days ago. --since overrides.
-Read-only against Garmin. If Garmin fails, what did arrive is kept, the exit code is non-zero, and the next sync
-starts from the same day (or --since, if earlier).
+Read-only against Garmin.
 
 Cache layout (OUT_DIR/cache/garmin/):
   activities.json  {activityId: activity in the Garmin export's summarizedActivities format}
   streams.json     {activityId: per-activity stream summary in the same shape as the Runalyze stream cache}
   wellness.json    {"rhr": {date: bpm}, "hrv": {date: ms}, "sleep_h": {date: h}, "vo2": {"run": {}, "bike": {}}}
-  sync.json        {"last_ok": time of the last complete sync, "redo_from": date an unfinished sync started from, or null}
   fit/<id>.zip     original activity files as downloaded
 """
 import datetime as dt
@@ -130,27 +128,7 @@ def default_since(cache_acts, out, garmin_export=None, today=None):
     return (today or dt.date.today()) - dt.timedelta(days=30)
 
 
-def fit_path(cache, key):
-    return os.path.join(cache, "fit", f"{key}.zip")
-
-
-def activity_file(cache, key):
-    if os.path.exists(fit_path(cache, key)):
-        with open(fit_path(cache, key), "rb") as f:
-            return f.read()
-    return g.get(f"/download-service/files/activity/{key}", raw=True)
-
-
-def keep_file(cache, key, raw):
-    """Called once the file has decoded, so a damaged download is never cached."""
-    tmp = fit_path(cache, key) + ".tmp"
-    with open(tmp, "wb") as f:
-        f.write(raw)
-    os.replace(tmp, fit_path(cache, key))
-
-
 def sync_activities(cache, since, until):
-    """Saves what it has done even if it raises. `outage` is the first temporary failure of a file download."""
     acts_path, streams_path = os.path.join(cache, "activities.json"), os.path.join(cache, "streams.json")
     acts, streams = read_json(acts_path, {}), read_json(streams_path, {})
     os.makedirs(os.path.join(cache, "fit"), exist_ok=True)
@@ -165,37 +143,32 @@ def sync_activities(cache, since, until):
         if len(page) < 100:
             break
         start += 100
-    new = unusable = 0
-    outage = None
-    try:
-        for a in sorted(found, key=lambda x: x["startTimeLocal"]):
-            key = str(a["activityId"])
-            if key not in acts:
-                new += 1
-            acts[key] = to_export_format(a)
-            if a.get("parent") or a.get("isParent") or key in streams:
-                continue  # multisport parents: their legs carry the data
-            kind = (a.get("activityType") or {}).get("typeKey")
-            try:
-                raw = activity_file(cache, key)
-                decoded = fitfile.summary(raw)
-                if decoded:
-                    rec = stream_record(a, decoded)
-                    if STREAM_SPORT.get(kind) == "Swimming":
-                        rec["laps"] = fitfile.laps(raw)   # a CSS test's 400 and 200 are laps
-                    streams[key] = rec
-                keep_file(cache, key, raw)
-            except Exception as e:  # one bad file, whatever is wrong with it, mustn't stop the others
-                if getattr(e, "status", None) in (401, 403):
-                    raise
-                if getattr(e, "temporary", False):
-                    outage = outage or e
-                unusable += 1
-                print(f"  could not use the file for {a['startTimeLocal'][:16]} {kind}: {e}")
-    finally:
-        write_json(acts_path, acts)
-        write_json(streams_path, streams)
-    return found, new, unusable, acts, streams, outage
+    new = failed = 0
+    for a in sorted(found, key=lambda x: x["startTimeLocal"]):
+        key = str(a["activityId"])
+        if key not in acts:
+            new += 1
+        acts[key] = to_export_format(a)
+        if a.get("parent") or a.get("isParent") or key in streams:
+            continue  # multisport parents: their legs carry the data
+        fit_path = os.path.join(cache, "fit", f"{key}.zip")
+        try:
+            if not os.path.exists(fit_path):
+                raw = g.get(f"/download-service/files/activity/{key}", raw=True)
+                with open(fit_path, "wb") as f:
+                    f.write(raw)
+            raw = open(fit_path, "rb").read()
+            decoded = fitfile.summary(raw)
+            if decoded:
+                streams[key] = stream_record(a, decoded)
+                if STREAM_SPORT.get((a.get("activityType") or {}).get("typeKey")) == "Swimming":
+                    streams[key]["laps"] = fitfile.laps(raw)   # a CSS test's 400 and 200 are laps
+        except (g.GarminError, ValueError, KeyError, IndexError, StopIteration) as e:
+            failed += 1
+            print(f"  could not use the file for {a['startTimeLocal'][:16]} {(a.get('activityType') or {}).get('typeKey')}: {e}")
+    write_json(acts_path, acts)
+    write_json(streams_path, streams)
+    return found, new, failed, acts, streams
 
 
 def sync_wellness(cache, since, until):
@@ -225,9 +198,7 @@ def sync_wellness(cache, since, until):
     return w
 
 
-def run(argv):
-    """Raises GarminError if anything couldn't be fetched. sync.json's "redo_from" is set until a sync completes:
-    it marks the data as stale, and the next sync starts there to pick up whatever is missing."""
+def main(argv):
     args = list(argv)
     since = None
     if "--since" in args:
@@ -239,17 +210,12 @@ def run(argv):
     os.makedirs(cache, exist_ok=True)
     until = dt.date.today()
     since = since or default_since(read_json(os.path.join(cache, "activities.json"), {}), out, config.GARMIN_EXPORT)
-    state_path = os.path.join(cache, "sync.json")
-    state = read_json(state_path, {})
-    if state.get("redo_from"):
-        since = min(since, dt.date.fromisoformat(state["redo_from"]))
-    write_json(state_path, {**state, "redo_from": since.isoformat()})
     print(f"Syncing Garmin {since} → {until} into {cache}")
-    found, new, unusable, acts, streams, outage = sync_activities(cache, since, until)
-    w = sync_wellness(cache, since, until)
-    if outage:
-        raise outage
-    write_json(state_path, {"last_ok": dt.datetime.now().isoformat(timespec="seconds"), "redo_from": None})
+    try:
+        found, new, failed, acts, streams = sync_activities(cache, since, until)
+        w = sync_wellness(cache, since, until)
+    except g.GarminError as e:
+        sys.exit(str(e))
     by_type = {}
     for a in found:
         t = (a.get("activityType") or {}).get("typeKey")
@@ -257,17 +223,10 @@ def run(argv):
     with_load = sum(1 for k, s in streams.items() if s.get("fit_load"))
     print(f"Activities in range: {len(found)} ({new} new) {by_type}")
     print(f"Cached: {len(acts)} activities, {len(streams)} with decoded files ({with_load} carry Garmin load)"
-          + (f", {unusable} file(s) unusable" if unusable else ""))
+          + (f", {failed} file(s) unusable" if failed else ""))
     last = lambda d: max(d) if d else "-"  # noqa: E731
     print(f"Wellness to: resting HR {last(w['rhr'])}, HRV {last(w['hrv'])}, sleep {last(w['sleep_h'])}; "
           f"VO2max updates: run {len(w['vo2']['run'])}, bike {len(w['vo2']['bike'])}")
-
-
-def main(argv):
-    try:
-        run(argv)
-    except g.GarminError as e:
-        sys.exit(str(e))
     print("Next: python3 -I main.py")
 
 

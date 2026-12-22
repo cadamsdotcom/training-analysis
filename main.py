@@ -192,7 +192,6 @@ def build(gdir, rdir, out, plan_path=None, races_path=None, site=None):
     data["wellness_daily"] = {d: {"rhr": health["rhr"].get(d), "hrv": health["hrv"].get(d), "sleep_h": health["sleep_h"].get(d)}
                               for d in sorted(set(health["rhr"]) | set(health["hrv"]) | set(health["sleep_h"])) if d >= since}
     data["race_calendar"] = json.load(open(races_path)) if races_path and os.path.exists(races_path) else None
-    data["garmin_stale"] = load.garmin_stale(out)
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, "data.json"), "w") as f:
         json.dump(data, f, default=str)
