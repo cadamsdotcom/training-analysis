@@ -6,10 +6,11 @@ Auth (developer.garmin.com/gc-developer-program/personal/personal-api/):
 Endpoints: docs/garmin-personal-api.openapi.json (extracted from Garmin's Swagger page).
 The key comes from GARMIN_PERSONAL_API_KEY in .env; neither the key nor tokens are printed.
 """
+import http.client
 import json
 import os
 import sys
-import urllib.error
+import time
 import urllib.parse
 import urllib.request
 
@@ -32,21 +33,23 @@ def _request(method, path, headers, params=None, raw=False):
     url = BASE + path + ("?" + urllib.parse.urlencode(params) if params else "")
     req = urllib.request.Request(url, method=method, headers={"User-Agent": UA, "Accept": "*/*", **headers},
                                  data=b"" if method == "POST" else None)
-    try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            body = r.read()
-            if raw:
-                return body
-            if not body:
-                return None
-            try:
-                return json.loads(body)
-            except ValueError:
-                return body.decode(errors="replace").strip()  # e.g. a plain-text token
-    except urllib.error.HTTPError as e:
-        raise GarminError(f"Garmin {method} {path} failed: HTTP {e.code}", e.code) from None
-    except urllib.error.URLError as e:
-        raise GarminError(f"Garmin {method} {path} failed: {e.reason}", None) from None
+    for wait in (5, 15, 45, None):   # seconds before each retry of a 429, 5xx or network error
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                body = r.read()
+                if raw:
+                    return body
+                if not body:
+                    return None
+                try:
+                    return json.loads(body)
+                except ValueError:
+                    return body.decode(errors="replace").strip()  # e.g. a plain-text token
+        except (OSError, http.client.HTTPException) as e:   # includes HTTPError, URLError and timeouts
+            code = getattr(e, "code", None)
+            if wait is None or (code and code != 429 and code < 500):
+                raise GarminError(f"Garmin {method} {path} failed: {f'HTTP {code}' if code else getattr(e, 'reason', e)}", code) from None
+            time.sleep(wait)
 
 
 def token():

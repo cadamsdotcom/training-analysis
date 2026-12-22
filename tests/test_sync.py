@@ -88,11 +88,28 @@ class Errors(unittest.TestCase):
                 self.assertEqual((failed, list(acts), streams), (1, ["111"], {}))
             self.assertEqual(sum(1 for c in m.call_args_list if c.kwargs.get("raw")), 2)
 
-    def test_message_has_the_status_but_not_the_body(self):
-        err = urllib.error.HTTPError("u", 502, "x", {}, io.BytesIO(b"<html>junk</html>"))
-        with mock.patch("urllib.request.urlopen", side_effect=err), self.assertRaises(garmin_api.GarminError) as c:
-            garmin_api._request("GET", "/x", {})
-        self.assertEqual(str(c.exception), "Garmin GET /x failed: HTTP 502")
+    def request(self, *outcomes):
+        """_request against a list of errors (from urlopen) or bodies; returns (result or error text, waits)."""
+        effects = []
+        for o in outcomes:
+            r = mock.MagicMock()
+            r.__enter__.return_value.read.side_effect = [o]   # an exception here is raised while reading the body
+            effects.append(urllib.error.HTTPError("u", o, "x", {}, io.BytesIO(b"<html>")) if isinstance(o, int) else r)
+        with mock.patch("urllib.request.urlopen", side_effect=effects), mock.patch("time.sleep") as sleep:
+            try:
+                got = garmin_api._request("GET", "/x", {})
+            except garmin_api.GarminError as e:
+                got = str(e)
+        return got, [c.args[0] for c in sleep.call_args_list]
+
+    def test_temporary_errors_are_retried(self):
+        self.assertEqual(self.request(502, 429, TimeoutError("timed out"), b'{"ok": 1}'), ({"ok": 1}, [5, 15, 45]))
+        self.assertEqual(self.request(502, 502, 502, 502), ("Garmin GET /x failed: HTTP 502", [5, 15, 45]))
+        self.assertEqual(self.request(*[TimeoutError("timed out")] * 4)[0], "Garmin GET /x failed: timed out")
+
+    def test_other_4xx_errors_are_not(self):
+        for code in (400, 401, 403, 404):
+            self.assertEqual(self.request(code), (f"Garmin GET /x failed: HTTP {code}", []))
 
 
 if __name__ == "__main__":
