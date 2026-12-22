@@ -8,6 +8,7 @@ The key comes from GARMIN_PERSONAL_API_KEY in .env; neither the key nor tokens a
 """
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -44,7 +45,7 @@ def _request(method, path, headers, params=None, raw=False):
             except ValueError:
                 return body.decode(errors="replace").strip()  # e.g. a plain-text token
     except urllib.error.HTTPError as e:
-        detail = e.read()[:300].decode(errors="replace")
+        detail = re.sub(r"(?s)^\s*<.*", "(HTML error page)", e.read()[:300].decode(errors="replace"))
         raise GarminError(f"Garmin {method} {path} failed: HTTP {e.code} {detail}", e.code) from None
     except urllib.error.URLError as e:
         raise GarminError(f"Garmin {method} {path} failed: {e.reason}", None) from None
