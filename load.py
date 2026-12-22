@@ -36,6 +36,18 @@ def load_garmin_sync(out_dir):
     return acts, streams, wellness
 
 
+def garmin_stale(out_dir):
+    """A sentence saying since when Garmin data is stale, or None if the last sync completed."""
+    p = os.path.join(out_dir, "cache", "garmin", "sync.json")
+    if not os.path.exists(p):
+        return None
+    with open(p) as f:
+        s = json.load(f)
+    if not s.get("redo_from"):
+        return None
+    return f"Garmin data is stale. Last complete sync: {s.get('last_ok', 'not recorded')[:16].replace('T', ' ')}."
+
+
 def load_garmin_activities(gdir, extra_raw=()):
     """Export activities, plus API-synced ones (same record format) that the export doesn't have."""
     raw = []

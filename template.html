@@ -114,6 +114,7 @@ details summary { cursor: pointer; color: var(--text-secondary); }
     </div>
     <button id="theme" title="Toggle light / dark">Theme</button>
   </header>
+  <div class="banner" id="garmin-banner" hidden></div>
 
   <div class="filters" role="toolbar" aria-label="Date range for history charts">
     <span class="muted">History range:</span>
@@ -1019,6 +1020,7 @@ function refreshAll() {
 function renderHistory() { renderFitness(); renderMarker(); renderLoad(); renderHours(); }
 function renderAll() { renderHistory(); renderDrivers(); renderPlan(); }
 $("#subtitle").textContent = `Garmin + Runalyze, ${D.weeks[0]} to ${D.data_end}. ${D.races.filter(r => r.kind !== "Short/training").length} races, ${D.features.reduce((a, f) => a + f.sessions, 0)} sessions.`;
+$("#garmin-banner").hidden = !D.garmin_stale; $("#garmin-banner").textContent = D.garmin_stale || "";
 $("#footer").textContent = `Generated ${D.generated}. Planner load per hour: run ${M.run.a} + ${M.run.b} × hard fraction, bike ${M.bike.a} + ${M.bike.b} × hard fraction (fitted on ${M.run.n} runs and ${M.bike.n} rides), swim ${M.swim.a}, strength ${M.strength.a}.`;
 $("#from").value = iso(range.from); $("#to").value = iso(range.to);
 renderFindings(); renderBlocks(); renderRaces(); renderTapers();

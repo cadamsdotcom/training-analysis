@@ -13,7 +13,11 @@
 --refresh also replans from tomorrow when the race calendar changed in intervals.icu (added, removed, moved,
 or priority/distance changed; renames don't count). Locked weeks whose role changed are unlocked.
 
-Exit codes: 0 ok · 2 race calendar problem (nothing changed or pushed; alert sent) · 1 other failure.
+If Garmin is temporarily unavailable, every mode carries on with the data already synced; the report and the
+summaries say so, and --weekly makes no suggestions (missing activities would look like missed training).
+
+Exit codes: 0 ok · 2 race calendar problem (nothing changed or pushed; alert sent) · 1 other failure
+(including a missing or rejected Garmin key).
 A file named PAUSE in TRI_STATE stops all pushing (the plan and report still update).
 Notifications: NTFY_URL (ntfy topic URL); links use TRI_PUBLIC_URL (e.g. https://tri.example.com).
 """
@@ -29,6 +33,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import config  # noqa: E402
+import garmin_api  # noqa: E402
 import main as rebuild  # noqa: E402
 import push  # noqa: E402
 import races  # noqa: E402
@@ -78,10 +83,22 @@ def paused():
 # ---------------------------------------------------------------- refresh
 def refresh():
     config.ensure_dirs()
-    sync.main([config.DATA])
+    try:
+        sync.run([config.DATA])
+    except garmin_api.GarminError as e:
+        if not e.temporary:
+            sys.exit(str(e))
+        print(f"Garmin unavailable, using the data already synced. {e}", file=sys.stderr)
     cache, problems, changes = races.fetch()
     data = rebuild.main([])
     return data, cache, problems, changes
+
+
+def stale_note(data):
+    """What to tell you when the last Garmin sync was incomplete, or None."""
+    if not data.get("garmin_stale"):
+        return None
+    return f"{data['garmin_stale']} The plan assumes you did what was planned after {data['data_end']}."
 
 
 def race_alert(problems):
@@ -211,7 +228,13 @@ def weekly(dry_run=False):
     export, summary = run_planner(monday, write_plan=not dry_run, prev_races=bool(changes))
     if changes:
         notes.append("Race calendar changed: " + races.diff_text(changes))
-    props, flags = proposals_for(data, plan_before, monday)
+    stale = stale_note(data)
+    if stale:   # sessions or wellness days that haven't synced would read as missed training or old recovery data
+        props, flags = [], []
+        notes += [stale, "Skipped this week's suggestions (repeat week, recovery week, intensity check) because they need "
+                         "up-to-date Garmin data."]
+    else:
+        props, flags = proposals_for(data, plan_before, monday)
     existing = {p["id"]: p for p in read_json(config.PROPOSALS_FILE, [])}
     for p in props:
         p["status"] = existing.get(p["id"], {}).get("status", "pending")
@@ -247,7 +270,7 @@ def weekly(dry_run=False):
     return 0
 
 
-def replan(start=None, days=7, fresh=False, reason="", prev_races=False, dry_run=False):
+def replan(start=None, days=7, fresh=False, reason="", prev_races=False, dry_run=False, stale=None):
     """Redo the plan from `start` (default tomorrow) and push `days` (1-7) days from there."""
     start = start or dt.date.today() + dt.timedelta(days=1)
     days = max(1, min(7, int(days)))
@@ -259,7 +282,7 @@ def replan(start=None, days=7, fresh=False, reason="", prev_races=False, dry_run
     else:
         push.push_plan(export, send=True, test=False, start=start.isoformat(), days=days)
         pushed = f"pushed {start} to {start + dt.timedelta(days=days - 1)}"
-    notes = [reason] if reason else []
+    notes = [x for x in (reason, stale) if x]
     if summary.get("unlocked"):
         notes.append("Unlocked: " + ", ".join(f"week of {u['week']} (now {u['now']})" for u in summary["unlocked"]))
     if summary.get("fresh"):
@@ -285,11 +308,11 @@ def replan_request():
     done = read_json(config.REPLAN_DONE_FILE, {})
     if done.get("id") == req["id"]:
         return 0
-    _, _, problems, changes = refresh()
+    data, _, problems, changes = refresh()
     if problems:
         race_alert(problems)
         return 2
-    rc = replan(days=req.get("days", 7), fresh=bool(req.get("fresh")), prev_races=bool(changes),
+    rc = replan(stale=stale_note(data), days=req.get("days", 7), fresh=bool(req.get("fresh")), prev_races=bool(changes),
                 reason="Start fresh requested on the site." if req.get("fresh") else "Replan requested on the site.")
     write_json(config.REPLAN_DONE_FILE, {"id": req["id"], "at": dt.datetime.now().isoformat(timespec="seconds")})
     return rc
@@ -329,22 +352,23 @@ def apply_approvals():
 def main(argv):
     dry = "--dry-run" in argv
     if "--refresh" in argv:
-        _, _, problems, changes = refresh()
+        data, _, problems, changes = refresh()
         if problems:
             race_alert(problems)
             return 2
         if changes:   # you changed the race calendar: redo the plan from tomorrow
-            return replan(reason="Race calendar changed: " + races.diff_text(changes), prev_races=True, dry_run=dry)
+            return replan(reason="Race calendar changed: " + races.diff_text(changes), prev_races=True, dry_run=dry,
+                          stale=stale_note(data))
         return 0
     if "--weekly" in argv:
         return weekly(dry_run=dry)
     if "--replan" in argv:
         days = int(argv[argv.index("--days") + 1]) if "--days" in argv else 7
-        _, _, problems, changes = refresh()
+        data, _, problems, changes = refresh()
         if problems:
             race_alert(problems)
             return 2
-        return replan(days=days, fresh="--fresh" in argv, prev_races=bool(changes), dry_run=dry,
+        return replan(stale=stale_note(data), days=days, fresh="--fresh" in argv, prev_races=bool(changes), dry_run=dry,
                       reason="Start fresh." if "--fresh" in argv else "Replan requested.")
     if "--replan-request" in argv:
         return replan_request()
